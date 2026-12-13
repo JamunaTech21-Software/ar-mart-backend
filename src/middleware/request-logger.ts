@@ -26,7 +26,12 @@ export function requestLogger(): RequestHandler {
       return id;
     },
     autoLogging: {
-      ignore: (req) => req.method === 'GET' && QUIET_PATHS.has((req.url ?? '').split('?')[0] ?? ''),
+      ignore: (req) => {
+        if (req.method !== 'GET') return false;
+        const path = (req.url ?? '').split('?')[0] ?? '';
+        // Images are requested constantly by every page view; logging them is noise.
+        return QUIET_PATHS.has(path) || path.startsWith('/uploads/');
+      },
     },
     customLogLevel(_req, res, error) {
       if (error !== undefined || res.statusCode >= 500) return 'error';

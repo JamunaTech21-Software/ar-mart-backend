@@ -60,6 +60,8 @@ const ERROR_DESCRIPTIONS: Record<number, string> = {
   403: 'FORBIDDEN',
   404: 'NOT_FOUND',
   409: 'CONFLICT',
+  413: 'PAYLOAD_TOO_LARGE',
+  415: 'UNSUPPORTED_MEDIA_TYPE',
   429: 'TOO_MANY_REQUESTS (see RateLimit and Retry-After headers)',
   500: 'INTERNAL_ERROR',
   503: 'SERVICE_UNAVAILABLE',

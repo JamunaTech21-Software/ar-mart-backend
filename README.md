@@ -1,0 +1,223 @@
+# AR Mart — Backend API
+
+REST API for the AR Mart storefront and admin panel: **Node.js 24, TypeScript, Express 5, MySQL 8.4, Prisma 7**.
+Everything runs in **Docker**, both locally and on the server.
+
+- API: `http://localhost:4100`
+- API docs (Swagger): **`http://localhost:4100/api/docs`**
+- Health: `http://localhost:4100/api/v1/health`
+
+---
+
+## 1. Run it (frontend developer: this section is all you need)
+
+**You need:** [Docker Desktop](https://www.docker.com/products/docker-desktop/), running. Node.js is **not** needed.
+
+```bash
+git clone https://github.com/JamunaTech21-Software/ar-mart-backend.git
+cd ar-mart-backend
+cp .env.example .env              # local settings; the defaults work as they are
+docker compose up -d --build      # first run takes a few minutes
+```
+
+Check that it works:
+
+```bash
+docker compose ps -a              # db: healthy · migrate: Exited (0) · api: healthy
+curl http://localhost:4100/api/v1/health
+```
+
+```json
+{ "success": true, "data": { "status": "ok", "version": "0.1.0", "database": { "status": "up", "latencyMs": 3 }, ... } }
+```
+
+Then open **http://localhost:4100/api/docs** to see every endpoint and try it out.
+
+What happens on `docker compose up`:
+
+| Service   | What it does                                                                                                                                 |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `db`      | MySQL 8.4. Data is kept in the Docker volume `db-data`. Reachable at `127.0.0.1:3310` (user `armart`, password `armart`, database `armart`). |
+| `migrate` | One-off job: applies database migrations and loads sample data, then **exits with code 0**. This is normal.                                  |
+| `api`     | The API on port 4100. Starts only after `migrate` succeeded. Uploaded images are kept in the Docker volume `uploads`.                        |
+
+### Everyday commands
+
+```bash
+git pull && docker compose up -d --build   # get the latest backend and restart it
+docker compose logs -f api                 # follow the API log (Ctrl+C to stop following)
+docker compose logs migrate                # see what the migration / sample-data job did
+docker compose stop                        # stop (all data is kept)
+docker compose start                       # start again
+docker compose down                        # stop and remove containers (data is kept)
+```
+
+### Reset the database
+
+| I want to…                                                     | Command                                                                           |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Re-run migrations and reload sample data (keeps existing data) | `docker compose run --rm migrate`                                                 |
+| **Start with an empty database** (uploaded images kept)        | `docker compose down && docker volume rm ar-mart_db-data && docker compose up -d` |
+| **Wipe everything** (database **and** uploaded images)         | `docker compose down -v && docker compose up -d`                                  |
+
+### Calling the API from the frontend
+
+- Allowed browser origins come from `CORS_ORIGINS` in `.env` (default `http://localhost:3000`). If your Next.js app runs elsewhere, add it there (comma-separated) and run `docker compose up -d`. Other origins get **403 FORBIDDEN**.
+- Send cookies: `fetch(url, { credentials: 'include' })`.
+- **Next.js server-side requests** (SSR, route handlers) should send the header `X-Internal-Key: <INTERNAL_API_KEY>` so they skip the per-IP rate limit. Set `INTERNAL_API_KEY` in this `.env` (32+ characters, e.g. `openssl rand -hex 32`) and the same value in the frontend's **server-only** env. Never put it in `NEXT_PUBLIC_*` or browser code.
+- Images: add the API host to `images.remotePatterns` in `next.config` (e.g. `http://localhost:4100/uploads/**`).
+- Every response has an `X-Request-Id` header. Quote it when reporting a bug.
+
+### Response format
+
+Every response has one of two shapes:
+
+```jsonc
+// success (meta only on paginated lists)
+{ "success": true, "data": { }, "meta": { "page": 1, "limit": 20, "total": 64, "totalPages": 4 } }
+
+// error
+{ "success": false, "error": { "code": "VALIDATION_ERROR", "message": "Some fields are invalid",
+  "details": [ { "location": "body", "path": "phone", "message": "..." } ] } }
+```
+
+| HTTP | `error.code`                                        | When                                                     |
+| ---- | --------------------------------------------------- | -------------------------------------------------------- |
+| 400  | `BAD_REQUEST` · `INVALID_JSON` · `VALIDATION_ERROR` | Bad input (`details` lists each field problem)           |
+| 401  | `UNAUTHORIZED`                                      | Not signed in or session expired                         |
+| 403  | `FORBIDDEN`                                         | Not allowed (also: browser origin not in `CORS_ORIGINS`) |
+| 404  | `NOT_FOUND`                                         | Unknown route or record                                  |
+| 409  | `CONFLICT`                                          | Already exists                                           |
+| 413  | `PAYLOAD_TOO_LARGE`                                 | Body over 1 MB, or an image over `MAX_UPLOAD_MB`         |
+| 415  | `UNSUPPORTED_MEDIA_TYPE`                            | Not a JPG, PNG or WebP image                             |
+| 429  | `TOO_MANY_REQUESTS`                                 | Rate limit; see `Retry-After`                            |
+| 500  | `INTERNAL_ERROR`                                    | Unexpected; details only in the server log               |
+| 503  | `SERVICE_UNAVAILABLE`                               | Database not reachable                                   |
+
+Codes are a stable contract: new ones may be added, existing ones are never renamed.
+
+### Troubleshooting
+
+| Problem                                                                           | Fix                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `port is already allocated` (4100 or 3310)                                        | Another app uses the port. Change `API_PORT` or `DB_PORT` in `.env`, then `docker compose up -d`.                                                                                                                                                               |
+| `up` says `service "migrate" didn't complete successfully`; `api` stays `Created` | Run `docker compose logs migrate`. If it says `Invalid environment configuration`, fix the listed `.env` values (compare with `.env.example`). Otherwise it is usually fixed by `docker compose up -d --build` after a `git pull`. Then `docker compose up -d`. |
+| `api` keeps restarting                                                            | Run `docker compose logs api`. It lists any `.env` problem (`Invalid environment configuration`), as above.                                                                                                                                                     |
+| Browser shows CORS error / API returns 403 `Origin … is not allowed`              | Add your frontend URL to `CORS_ORIGINS` in `.env`, then `docker compose up -d`.                                                                                                                                                                                 |
+| Changes in `.env` have no effect                                                  | Run `docker compose up -d` (recreates containers with the new values).                                                                                                                                                                                          |
+| Want a clean start                                                                | `docker compose down -v && docker compose up -d --build`                                                                                                                                                                                                        |
+
+---
+
+## 2. Backend development
+
+**You need:** Docker Desktop and **Node.js 24** (`.nvmrc`; `nvm use`).
+
+```bash
+cp .env.example .env
+npm ci                          # also generates the Prisma Client
+docker compose up -d db         # only MySQL, on localhost:3310
+npm run db:deploy               # apply migrations
+npm run seed                    # sample data
+npm run dev                     # API with auto-reload on http://localhost:4100
+```
+
+`npm run dev` uses `DATABASE_URL` from `.env` (`localhost:3310`). Inside Docker, Compose overrides it to reach the `db` service.
+
+### Scripts
+
+| Script                                                        | What it does                                                                            |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `npm run dev`                                                 | Start the API with auto-reload (tsx)                                                    |
+| `npm run build` / `npm start`                                 | Compile to `dist/` / run the compiled API                                               |
+| `npm test` / `npm run test:watch`                             | Tests (Vitest + Supertest; no database needed)                                          |
+| `npm run typecheck` · `npm run lint` · `npm run format:check` | Checks: all must pass before a story is Done                                            |
+| `npm run lint:fix` · `npm run format`                         | Auto-fix lint / formatting                                                              |
+| `npm run db:migrate -- --name <change>`                       | After editing `prisma/schema.prisma`: create and apply a migration (development)        |
+| `npm run db:deploy`                                           | Apply pending migrations (what the `migrate` job does)                                  |
+| `npm run db:status`                                           | Show which migrations are applied                                                       |
+| `npm run db:reset`                                            | Drop the database, re-apply all migrations, run the seed (development only, asks first) |
+| `npm run seed`                                                | Load sample data (safe to run repeatedly)                                               |
+| `npm run db:studio`                                           | Browse the database in Prisma Studio                                                    |
+| `npm run db:generate`                                         | Regenerate the Prisma Client (runs automatically on `npm ci` and `build`)               |
+
+### Project structure
+
+```
+prisma/
+  schema.prisma          database schema (conventions in its header)
+  migrations/            generated SQL migrations: commit them, never edit applied ones
+src/
+  server.ts              starts the HTTP server
+  app.ts                 Express app: logging, security, /uploads, /api/docs, /api/v1, errors
+  routes.ts              mounts every module router under /api/v1
+  config/env.ts          the ONLY place that reads process.env (validated on start)
+  lib/                   prisma client, logger, http helpers (errors, responses, validation)
+  middleware/            security (CORS, helmet, rate limit), request logger, 404, error handler
+  modules/<name>/        one folder per feature: routes, service, schemas, docs, tests
+  docs/                  OpenAPI registry and generator; Swagger UI router
+  db/seed/               seed runner and steps
+  generated/             Prisma Client (generated, git-ignored)
+docker/                  migrate.sh (migrate job), mysql-init/ (development shadow database)
+```
+
+### Conventions
+
+- **Responses:** use `sendOk` / `sendCreated` / `sendNoContent` (`src/lib/http/response.ts`). For errors, throw an `AppError` or a helper such as `notFound()`; never send error JSON by hand.
+- **Validation:** `parseRequest(req, { params, query, body })` with Zod schemas from the module's `*.schemas.ts`.
+- **Docs:** every endpoint is documented in its module's `*.docs.ts` (`registry.registerPath`) in the same story, using the same Zod schemas. Import new docs files in `src/docs/openapi.ts`. A test validates the whole spec.
+- **Database:** models are PascalCase; tables are snake_case plurals (`@@map`); bilingual text uses `nameBn` / `nameEn`; times are UTC.
+- **Seed steps** (`src/db/seed/steps.ts`) must be idempotent (upsert), because the seed runs on every container start.
+- **Logging:** use `req.log` inside requests, `logger` elsewhere. Never log secrets.
+- **Git:** `.env`, `node_modules/`, `dist/`, `src/generated/` and uploaded files are git-ignored. Never commit secrets.
+
+---
+
+## 3. Environment variables
+
+All variables are in `.env.example` with comments. The API checks them on start and refuses to start with a clear list of problems.
+Empty values (`KEY=`) count as not set.
+
+| Variable                                                                   | Required | Default                                        | Notes                                                                                         |
+| -------------------------------------------------------------------------- | -------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                                                                 |          | `development`                                  | `development` · `test` · `production`                                                         |
+| `PORT`                                                                     |          | `4100`                                         | Port the API listens on (always 4100 inside Docker)                                           |
+| `DATABASE_URL`                                                             | **yes**  |                                                | `mysql://user:password@host:port/db`. Docker overrides it to use host `db`.                   |
+| `SHADOW_DATABASE_URL`                                                      |          |                                                | Development only, for `npm run db:migrate`. Empty on the server.                              |
+| `JWT_ACCESS_SECRET`                                                        | **yes**  |                                                | 32+ characters. The example value is refused in production.                                   |
+| `JWT_REFRESH_SECRET`                                                       | **yes**  |                                                | 32+ characters, different from the access secret. The example value is refused in production. |
+| `JWT_ACCESS_TTL`                                                           |          | `15m`                                          | Access-token lifetime                                                                         |
+| `JWT_REFRESH_TTL`                                                          |          | `30d`                                          | Refresh-token lifetime                                                                        |
+| `CORS_ORIGINS`                                                             | **yes**  |                                                | Comma-separated frontend URLs allowed to call the API from a browser                          |
+| `PUBLIC_URL`                                                               | **yes**  |                                                | Public base URL of this API; image URLs are built from it                                     |
+| `TRUST_PROXY`                                                              |          | `0`                                            | Reverse proxies in front of the API: `0` locally, **`1` on the server**                       |
+| `RATE_LIMIT_WINDOW_SECONDS`                                                |          | `60`                                           | Rate-limit window                                                                             |
+| `RATE_LIMIT_MAX`                                                           |          | `300`                                          | Requests per window per client IP on `/api/v1`                                                |
+| `INTERNAL_API_KEY`                                                         |          |                                                | 32+ characters. Next.js server requests sending it as `X-Internal-Key` skip the rate limit.   |
+| `LOG_LEVEL`                                                                |          | `info`                                         | `fatal` · `error` · `warn` · `info` · `debug` · `trace` · `silent`                            |
+| `API_DOCS`                                                                 |          | `true`                                         | Serve Swagger UI at `/api/docs`                                                               |
+| `UPLOAD_DIR`                                                               |          | `uploads`                                      | Where uploaded images are written                                                             |
+| `MAX_UPLOAD_MB`                                                            |          | `10`                                           | Maximum size per image                                                                        |
+| `STRIPE_SECRET_KEY`                                                        |          |                                                | `sk_test_…` (needed from Phase 3)                                                             |
+| `STRIPE_WEBHOOK_SECRET`                                                    |          |                                                | `whsec_…` (needed from Phase 3)                                                               |
+| `SMS_PROVIDER`                                                             |          | `mock`                                         | `mock` prints OTP codes to the log (development)                                              |
+| **Docker Compose only**                                                    |          |                                                |                                                                                               |
+| `API_PORT`                                                                 |          | `4100`                                         | Host port for the API                                                                         |
+| `DB_PORT`                                                                  |          | `3310`                                         | Host port for MySQL (bound to `127.0.0.1` only)                                               |
+| `SEED_ON_START`                                                            |          | `true`                                         | Load sample data when `migrate` runs. **`false` on the server.**                              |
+| `MYSQL_DATABASE` · `MYSQL_USER` · `MYSQL_PASSWORD` · `MYSQL_ROOT_PASSWORD` |          | `armart` · `armart` · `armart` · `armart-root` | MySQL container credentials. **Change the passwords on the server.**                          |
+
+---
+
+## 4. On the server (Ubuntu + Docker)
+
+Same `docker compose up -d --build`, with a production `.env`:
+
+- `NODE_ENV=production`
+- New secrets for `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `INTERNAL_API_KEY` and the `MYSQL_*` passwords (`openssl rand -hex 32`)
+- `PUBLIC_URL=https://<api-domain>`, `CORS_ORIGINS=https://<shop-domain>` (plus the Vercel preview URL if needed)
+- `TRUST_PROXY=1` (behind nginx/Caddy, which terminates HTTPS)
+- `SEED_ON_START=false`, `SHADOW_DATABASE_URL=` (empty)
+- `API_DOCS` as preferred
+
+MySQL is bound to `127.0.0.1` and never exposed to the network. Uploads are refused in production until admin sign-in exists (Phase 5). Full go-live steps come in Phase 10 (HTTPS proxy, backups, monitoring).

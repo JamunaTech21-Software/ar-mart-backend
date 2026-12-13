@@ -41,6 +41,19 @@ export function createApp(options: AppOptions = {}): Express {
     sendOk(res, { name: 'AR Mart API', version: appVersion });
   });
 
+  // Uploaded images: {PUBLIC_URL}/uploads/<path>. Names are random and files never change,
+  // so browsers and CDNs may cache them for a year. Missing files fall through to the JSON 404.
+  app.use(
+    '/uploads',
+    express.static(config.uploads.dir, {
+      index: false,
+      dotfiles: 'ignore',
+      redirect: false,
+      immutable: true,
+      maxAge: '365d',
+    }),
+  );
+
   if (options.apiDocs ?? config.apiDocs) app.use('/api/docs', docsRouter());
 
   app.use('/api/v1', options.rateLimit ? rateLimiter(options.rateLimit) : rateLimiter(), apiRouter);

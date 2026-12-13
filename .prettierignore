@@ -1,6 +1,6 @@
 dist
 node_modules
-uploads
+/uploads
 coverage
 package-lock.json
 src/generated

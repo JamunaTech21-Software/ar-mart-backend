@@ -1,3 +1,6 @@
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -15,6 +18,8 @@ export default defineConfig({
       PUBLIC_URL: 'http://localhost:4100',
       LOG_LEVEL: 'info',
       TRUST_PROXY: '0',
+      UPLOAD_DIR: path.join(tmpdir(), 'armart-test-uploads'),
+      MAX_UPLOAD_MB: '1',
     },
   },
 });

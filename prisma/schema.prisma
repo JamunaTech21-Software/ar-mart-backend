@@ -31,3 +31,193 @@ model SeedHistory {
 
   @@map("seed_history")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Catalog (Phase 1, AM-21). Fields follow the admin designs (PDF 15, 16, 17) and the
+// storefront pages that show them (PDF 01, 02, 03, 27, 28).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Product category. Two levels in the designs (Spices › Ground spices); the tree allows more.
+/// Drives the storefront menu, category nav and category tiles (PDF 17).
+model Category {
+  id         Int        @id @default(autoincrement())
+  nameBn     String     @db.VarChar(120)
+  nameEn     String     @db.VarChar(120)
+  slug       String     @unique @db.VarChar(140)
+  parentId   Int?
+  parent     Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children   Category[] @relation("CategoryTree")
+  /// Uploaded image path (relative to UPLOAD_DIR, from POST /uploads/images?folder=categories).
+  imagePath  String?    @db.VarChar(255)
+  /// Icon name instead of an image ("Square image or pick an icon", PDF 17).
+  icon       String?    @db.VarChar(60)
+  /// Menu order (drag to reorder, PDF 17). Lower comes first.
+  sortOrder  Int        @default(0)
+  showInMenu Boolean    @default(true)
+  products   Product[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@index([parentId, sortOrder])
+  @@map("categories")
+}
+
+model Brand {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique @db.VarChar(120)
+  slug      String    @unique @db.VarChar(140)
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("brands")
+}
+
+/// Free-form product tags (PDF 16 "Tags"), used by search. Stored lowercase.
+model Tag {
+  id       Int          @id @default(autoincrement())
+  name     String       @unique @db.VarChar(60)
+  products ProductTag[]
+
+  @@map("tags")
+}
+
+model ProductTag {
+  productId Int
+  tagId     Int
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([productId, tagId])
+  @@index([tagId])
+  @@map("product_tags")
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+}
+
+/// A product with one or more weight variants (PDF 16). The product's price, SKU and stock
+/// shown in lists come from its default variant (the "Pricing" box in PDF 16 edits it).
+model Product {
+  id                 Int              @id @default(autoincrement())
+  nameBn             String           @db.VarChar(200)
+  nameEn             String           @db.VarChar(200)
+  slug               String           @unique @db.VarChar(220)
+  /// Short text under the price on the product page (PDF 03). Plain text.
+  shortDescriptionBn String?          @db.VarChar(500)
+  shortDescriptionEn String?          @db.VarChar(500)
+  /// "Description" tab (PDF 03) / rich-text editor (PDF 16). Sanitised HTML.
+  descriptionBn      String?          @db.Text
+  descriptionEn      String?          @db.Text
+  /// "Usage & storage" tab (PDF 03). Sanitised HTML.
+  usageBn            String?          @db.Text
+  usageEn            String?          @db.Text
+  categoryId         Int
+  category           Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  brandId            Int?
+  brand              Brand?           @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  status             ProductStatus    @default(DRAFT)
+  showOnHomepage     Boolean          @default(false)
+  allowPreorder      Boolean          @default(false)
+  // Storefront badges (PDF 16 "Badges"). The discount badge (-14%) is calculated from prices.
+  isNewArrival       Boolean          @default(false)
+  isBestSeller       Boolean          @default(false)
+  isHotDeal          Boolean          @default(false)
+  isPureNatural      Boolean          @default(false)
+  metaTitle          String?          @db.VarChar(200)
+  metaDescription    String?          @db.VarChar(500)
+  /// Variant whose price/SKU/stock represent the product in lists, cards and sorting.
+  defaultVariantId   Int?             @unique
+  defaultVariant     ProductVariant?  @relation("DefaultVariant", fields: [defaultVariantId], references: [id], onDelete: SetNull)
+  variants           ProductVariant[] @relation("ProductVariants")
+  images             ProductImage[]
+  tags               ProductTag[]
+  reviews            Review[]
+  // Kept up to date by the services (approved reviews, delivered orders) so lists can
+  // filter by rating and sort by popularity without aggregating on every request.
+  ratingAverage      Decimal          @default(0) @db.Decimal(3, 2)
+  reviewCount        Int              @default(0)
+  soldCount          Int              @default(0)
+  publishedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@index([status, categoryId])
+  @@index([status, showOnHomepage])
+  @@index([status, soldCount])
+  @@index([status, publishedAt])
+  @@index([status, ratingAverage])
+  @@index([brandId])
+  @@map("products")
+}
+
+/// A sellable size of a product: 100g, 250g, 1kg … (PDF 16 "Variants & inventory").
+model ProductVariant {
+  id                Int      @id @default(autoincrement())
+  productId         Int
+  product           Product  @relation("ProductVariants", fields: [productId], references: [id], onDelete: Cascade)
+  defaultOf         Product? @relation("DefaultVariant")
+  /// Chip label on the product page, e.g. "২৫০ গ্রাম" / "250g".
+  labelBn           String   @db.VarChar(60)
+  labelEn           String   @db.VarChar(60)
+  /// Weight in grams for the weight filter (PDF 02); null for items not sold by weight.
+  weightGrams       Int?
+  sku               String   @unique @db.VarChar(64)
+  /// Selling price in poisha (৳180 = 18000).
+  price             Int
+  /// Old price, shown struck through (poisha). Discount % = 1 − price / compareAtPrice.
+  compareAtPrice    Int?
+  /// Cost per item (poisha), for margin in the admin. Never sent to the storefront.
+  costPrice         Int?
+  stock             Int      @default(0)
+  /// "Low" stock pill when stock ≤ this (PDF 15, 16).
+  lowStockThreshold Int      @default(20)
+  sortOrder         Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([productId, sortOrder])
+  @@index([price])
+  @@index([weightGrams])
+  @@map("product_variants")
+}
+
+/// Product gallery (PDF 03, 16). The first image (lowest sortOrder) is the main image.
+model ProductImage {
+  id        Int      @id @default(autoincrement())
+  productId Int
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// Uploaded image path (relative to UPLOAD_DIR, from POST /uploads/images?folder=products).
+  path      String   @db.VarChar(255)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([productId, sortOrder])
+  @@map("product_images")
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// Product review (PDF 03 "Reviews" tab). Only APPROVED reviews are shown and counted.
+/// A customer link is added in Phase 2 (customer accounts).
+model Review {
+  id         Int          @id @default(autoincrement())
+  productId  Int
+  product    Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// 1–5 stars.
+  rating     Int          @db.TinyInt
+  body       String?      @db.Text
+  authorName String       @db.VarChar(100)
+  status     ReviewStatus @default(PENDING)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([productId, status, createdAt])
+  @@map("reviews")
+}
