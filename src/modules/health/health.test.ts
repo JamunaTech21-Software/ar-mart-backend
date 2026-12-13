@@ -9,7 +9,6 @@ import { checkDatabase } from './health.service.js';
 vi.mock('../../lib/logger.js', () => import('../../test/logger-mock.js'));
 vi.mock('../../lib/prisma.js', () => ({ prisma: { $queryRaw: vi.fn() } }));
 
-// eslint-disable-next-line @typescript-eslint/unbound-method -- a vi.fn() mock, not a real method
 const queryRaw = vi.mocked(prisma.$queryRaw);
 const app = createApp();
 

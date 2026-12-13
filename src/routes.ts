@@ -1,5 +1,7 @@
 import { Router } from 'express';
 
+import { categoriesRouter } from './modules/catalog/categories.routes.js';
+import { storeInfoRouter } from './modules/content/store-info.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { uploadsRouter } from './modules/uploads/uploads.routes.js';
 
@@ -11,3 +13,5 @@ export const apiRouter = Router();
 
 apiRouter.use(healthRouter);
 apiRouter.use(uploadsRouter);
+apiRouter.use(categoriesRouter);
+apiRouter.use(storeInfoRouter);

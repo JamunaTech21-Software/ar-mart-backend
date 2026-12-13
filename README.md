@@ -41,6 +41,20 @@ What happens on `docker compose up`:
 | `migrate` | One-off job: applies database migrations and loads sample data, then **exits with code 0**. This is normal.                                  |
 | `api`     | The API on port 4100. Starts only after `migrate` succeeded. Uploaded images are kept in the Docker volume `uploads`.                        |
 
+### Sample data
+
+On a local machine the `migrate` job loads sample data (`SEED_ON_START=true`), so every page has something to show:
+13 categories (Spices › Ground / Whole / Mixed spices, Rice & lentils, Oil & ghee, …), 34 products with weight variants,
+images and about 1,000 reviews, 3 hero slides (one scheduled), a running flash sale, store info, footer links,
+the announcement bar, home section content and 3 testimonials.
+
+- Spice products use the names, prices, SKUs and stock from the design (e.g. Chili Powder 250g, `AM-SP-001`, ৳180).
+  Their photos come from the design PDF; products without a photo in the design have a labelled placeholder image.
+- Images are copied to the `uploads` volume as `<folder>/sample/<file>`, e.g. `http://localhost:4100/uploads/products/sample/chili-powder.jpg`.
+- Loading is safe to repeat: missing rows are added, existing ones (and your edits) are kept. The flash sale and hero
+  schedule are moved relative to today on every run, so there is always a running sale.
+- Sample data is **never loaded in production**, even if the seed is run there.
+
 ### Everyday commands
 
 ```bash

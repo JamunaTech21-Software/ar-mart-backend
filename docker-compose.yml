@@ -47,6 +47,9 @@ services:
       SEED_ON_START: ${SEED_ON_START:-true}
       TZ: Asia/Dhaka
     command: ['sh', 'docker/migrate.sh']
+    # The seed copies sample images into the same uploads volume the API serves.
+    volumes:
+      - uploads:/app/uploads
     depends_on:
       db:
         condition: service_healthy

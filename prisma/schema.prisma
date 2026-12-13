@@ -49,7 +49,8 @@ model Category {
   children   Category[] @relation("CategoryTree")
   /// Uploaded image path (relative to UPLOAD_DIR, from POST /uploads/images?folder=categories).
   imagePath  String?    @db.VarChar(255)
-  /// Icon name instead of an image ("Square image or pick an icon", PDF 17).
+  /// Icon name instead of an image ("Square image or pick an icon", PDF 17); one of CATEGORY_ICONS
+  /// in src/modules/content/content.schemas.ts.
   icon       String?    @db.VarChar(60)
   /// Menu order (drag to reorder, PDF 17). Lower comes first.
   sortOrder  Int        @default(0)
@@ -155,28 +156,29 @@ model Product {
 
 /// A sellable size of a product: 100g, 250g, 1kg … (PDF 16 "Variants & inventory").
 model ProductVariant {
-  id                Int      @id @default(autoincrement())
+  id                Int             @id @default(autoincrement())
   productId         Int
-  product           Product  @relation("ProductVariants", fields: [productId], references: [id], onDelete: Cascade)
-  defaultOf         Product? @relation("DefaultVariant")
+  product           Product         @relation("ProductVariants", fields: [productId], references: [id], onDelete: Cascade)
+  defaultOf         Product?        @relation("DefaultVariant")
+  flashSaleItems    FlashSaleItem[]
   /// Chip label on the product page, e.g. "২৫০ গ্রাম" / "250g".
-  labelBn           String   @db.VarChar(60)
-  labelEn           String   @db.VarChar(60)
+  labelBn           String          @db.VarChar(60)
+  labelEn           String          @db.VarChar(60)
   /// Weight in grams for the weight filter (PDF 02); null for items not sold by weight.
   weightGrams       Int?
-  sku               String   @unique @db.VarChar(64)
+  sku               String          @unique @db.VarChar(64)
   /// Selling price in poisha (৳180 = 18000).
   price             Int
   /// Old price, shown struck through (poisha). Discount % = 1 − price / compareAtPrice.
   compareAtPrice    Int?
   /// Cost per item (poisha), for margin in the admin. Never sent to the storefront.
   costPrice         Int?
-  stock             Int      @default(0)
+  stock             Int             @default(0)
   /// "Low" stock pill when stock ≤ this (PDF 15, 16).
-  lowStockThreshold Int      @default(20)
-  sortOrder         Int      @default(0)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  lowStockThreshold Int             @default(20)
+  sortOrder         Int             @default(0)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
   @@index([productId, sortOrder])
   @@index([price])
@@ -220,4 +222,156 @@ model Review {
 
   @@index([productId, status, createdAt])
   @@map("reviews")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Storefront content (Phase 1, AM-22). Edited on "Banners & content" (PDF 20) and
+// shown on the home page (PDF 01, 10), header, footer and product page (PDF 03).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Hero slider (PDF 20 "Hero slides"). Shown when active and inside its optional schedule;
+/// "Scheduled" in the admin means active with startsAt still in the future.
+model HeroSlide {
+  id               Int       @id @default(autoincrement())
+  headlineBn       String    @db.VarChar(200)
+  headlineEn       String    @db.VarChar(200)
+  /// Text under the headline (PDF 01). Optional.
+  subtitleBn       String?   @db.VarChar(300)
+  subtitleEn       String?   @db.VarChar(300)
+  /// Button text, e.g. "Shop now". Optional; the frontend has a default.
+  ctaLabelBn       String?   @db.VarChar(60)
+  ctaLabelEn       String?   @db.VarChar(60)
+  /// Where the slide links: a site path such as /category/spices, or a full https URL.
+  linkUrl          String?   @db.VarChar(500)
+  /// Uploaded images (folder=banners): desktop 1600 × 640, mobile 800 × 800 ("upload both").
+  desktopImagePath String    @db.VarChar(255)
+  mobileImagePath  String    @db.VarChar(255)
+  startsAt         DateTime?
+  endsAt           DateTime?
+  isActive         Boolean   @default(true)
+  sortOrder        Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([isActive, sortOrder])
+  @@map("hero_slides")
+}
+
+/// The home page sections, in the order of PDF 20 "Homepage sections".
+enum HomeSectionKey {
+  HERO
+  TRUST_STRIP
+  CATEGORIES
+  FLASH_SALE
+  BEST_SELLERS
+  BRAND_BANNER
+  COMBO_OFFERS
+  JUST_FOR_YOU
+  TESTIMONIALS
+}
+
+/// One row per home page section: on/off and order (PDF 20). All 9 rows are created by the
+/// migration and must always exist (all enabled; the admin can switch any off). `settings` holds section content that has no admin form in
+/// the designs (validated by src/modules/content/content.schemas.ts):
+///   HERO: { promoTiles }, TRUST_STRIP: { badges }, CATEGORIES: { tiles }, BRAND_BANNER: { banner }.
+model HomeSection {
+  key       HomeSectionKey @id
+  enabled   Boolean        @default(true)
+  sortOrder Int
+  settings  Json?
+  updatedAt DateTime       @updatedAt
+
+  @@map("home_sections")
+}
+
+/// Text in the green bar at the very top (PDF 20 "Announcement bar"). Single row, id = 1.
+model AnnouncementBar {
+  id        Int      @id @default(1)
+  textBn    String?  @db.VarChar(300)
+  textEn    String?  @db.VarChar(300)
+  isActive  Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+
+  @@map("announcement_bar")
+}
+
+/// Contact details and footer content (header top bar, footer, product delivery box). Single row, id = 1.
+/// JSON fields are validated by src/modules/content/content.schemas.ts.
+model StoreInfo {
+  id                 Int      @id @default(1)
+  /// Footer text under the logo (PDF 01 footer).
+  taglineBn          String?  @db.VarChar(300)
+  taglineEn          String?  @db.VarChar(300)
+  hotline            String?  @db.VarChar(30)
+  whatsapp           String?  @db.VarChar(30)
+  email              String?  @db.VarChar(120)
+  addressBn          String?  @db.VarChar(300)
+  addressEn          String?  @db.VarChar(300)
+  /// [{ platform: facebook | instagram | youtube | linkedin | tiktok | whatsapp, url }]
+  socialLinks        Json?
+  /// Footer link columns: [{ titleBn, titleEn, links: [{ labelBn, labelEn, href }] }]
+  footerColumns      Json?
+  /// Product page delivery box (PDF 03): [{ icon, titleBn, titleEn, textBn, textEn }]
+  deliveryHighlights Json?
+  updatedAt          DateTime @updatedAt
+
+  @@map("store_info")
+}
+
+/// Flash sale with a countdown (PDF 01 "Flash sale"). The storefront shows the sale that is
+/// active and running now (startsAt ≤ now < endsAt).
+model FlashSale {
+  id        Int             @id @default(autoincrement())
+  titleBn   String?         @db.VarChar(120)
+  titleEn   String?         @db.VarChar(120)
+  startsAt  DateTime
+  endsAt    DateTime
+  isActive  Boolean         @default(true)
+  items     FlashSaleItem[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([isActive, startsAt, endsAt])
+  @@map("flash_sales")
+}
+
+/// A variant on sale: sale price, quantity offered and how many sold (the "% sold" bar).
+model FlashSaleItem {
+  id            Int            @id @default(autoincrement())
+  flashSaleId   Int
+  flashSale     FlashSale      @relation(fields: [flashSaleId], references: [id], onDelete: Cascade)
+  /// The variant on sale (its product is variant.product).
+  variantId     Int
+  variant       ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  /// Sale price in poisha; the variant price is shown struck through.
+  salePrice     Int
+  /// Units offered in this sale; the bar shows soldCount / quantityLimit.
+  quantityLimit Int
+  soldCount     Int            @default(0)
+  sortOrder     Int            @default(0)
+
+  @@unique([flashSaleId, variantId])
+  @@index([variantId])
+  @@map("flash_sale_items")
+}
+
+/// Customer quotes on the home page (PDF 01 "Testimonials"). No admin form in the designs:
+/// content comes from sample data; the admin can switch the section off (PDF 20).
+model Testimonial {
+  id         Int      @id @default(autoincrement())
+  quoteBn    String   @db.VarChar(500)
+  quoteEn    String?  @db.VarChar(500)
+  authorName String   @db.VarChar(100)
+  /// e.g. "গুলশান, ঢাকা" / "Gulshan, Dhaka"
+  locationBn String?  @db.VarChar(100)
+  locationEn String?  @db.VarChar(100)
+  /// 1–5 stars.
+  rating     Int      @default(5) @db.TinyInt
+  isActive   Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+  @@map("testimonials")
 }

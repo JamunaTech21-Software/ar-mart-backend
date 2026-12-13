@@ -7,6 +7,8 @@ import { registry } from './registry.js';
 // Each module's docs file registers its endpoints when imported. Add new modules here.
 import '../modules/health/health.docs.js';
 import '../modules/uploads/uploads.docs.js';
+import '../modules/catalog/categories.docs.js';
+import '../modules/content/store-info.docs.js';
 
 const DESCRIPTION = `REST API for the AR Mart storefront and admin panel.
 
@@ -27,6 +29,8 @@ export function openApiDocument() {
     servers: [{ url: config.publicUrl }],
     tags: [
       { name: 'System', description: 'Health and service information' },
+      { name: 'Catalog', description: 'Categories and products' },
+      { name: 'Content', description: 'Store info and home page content' },
       { name: 'Uploads', description: 'Image uploads (admin)' },
     ],
   });
