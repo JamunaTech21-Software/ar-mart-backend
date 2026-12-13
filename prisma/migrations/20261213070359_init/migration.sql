@@ -1,0 +1,9 @@
+-- CreateTable
+CREATE TABLE `seed_history` (
+    `name` VARCHAR(100) NOT NULL,
+    `runCount` INTEGER NOT NULL DEFAULT 1,
+    `firstRunAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `lastRunAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    PRIMARY KEY (`name`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

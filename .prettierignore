@@ -1,0 +1,6 @@
+dist
+node_modules
+uploads
+coverage
+package-lock.json
+src/generated

@@ -1,0 +1,30 @@
+import { OpenApiGeneratorV31 } from '@asteasolutions/zod-to-openapi';
+
+import { config } from '../config/env.js';
+import { appVersion } from '../config/version.js';
+import { registry } from './registry.js';
+
+// Each module's docs file registers its endpoints when imported. Add new modules here.
+import '../modules/health/health.docs.js';
+
+const DESCRIPTION = `REST API for the AR Mart storefront and admin panel.
+
+**Responses** always have one of two shapes:
+- success: \`{ "success": true, "data": ..., "meta"?: { page, limit, total, totalPages } }\`
+- error: \`{ "success": false, "error": { "code", "message", "details"? } }\` (see the ErrorCode schema)
+
+**Rate limit:** per client IP on /api/v1 (429 with RateLimit / Retry-After headers). The Next.js server
+sends \`X-Internal-Key\` to skip it. Every response carries \`X-Request-Id\`; quote it when reporting a bug.`;
+
+let cached: ReturnType<OpenApiGeneratorV31['generateDocument']> | undefined;
+
+/** Builds the OpenAPI 3.1 document from everything registered (once per process). */
+export function openApiDocument() {
+  cached ??= new OpenApiGeneratorV31(registry.definitions).generateDocument({
+    openapi: '3.1.0',
+    info: { title: 'AR Mart API', version: appVersion, description: DESCRIPTION },
+    servers: [{ url: config.publicUrl }],
+    tags: [{ name: 'System', description: 'Health and service information' }],
+  });
+  return cached;
+}

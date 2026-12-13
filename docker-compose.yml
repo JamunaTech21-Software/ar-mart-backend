@@ -1,0 +1,85 @@
+# AR Mart backend: MySQL + one-off migrate job + API.
+#   cp .env.example .env
+#   docker compose up --build
+# API: http://localhost:${API_PORT:-4100}   MySQL (for tools / local npm run dev): localhost:${DB_PORT:-3310}
+
+name: ar-mart
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-armart}
+      MYSQL_USER: ${MYSQL_USER:-armart}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-armart}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-armart-root}
+      TZ: Asia/Dhaka
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      # Store and compare all times in UTC (Prisma writes UTC); convert to Asia/Dhaka only for display.
+      - --default-time-zone=+00:00
+    ports:
+      # bound to localhost only: never expose MySQL to the network
+      - '127.0.0.1:${DB_PORT:-3310}:3306'
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  # One-off job: applies migrations (and sample data when SEED_ON_START=true), then exits.
+  # The API starts only after it finishes successfully.
+  migrate:
+    build:
+      context: .
+      target: build
+    image: ar-mart-backend-migrate:local
+    restart: 'no'
+    env_file: .env
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-armart}:${MYSQL_PASSWORD:-armart}@db:3306/${MYSQL_DATABASE:-armart}
+      SEED_ON_START: ${SEED_ON_START:-true}
+      TZ: Asia/Dhaka
+    command: ['sh', 'docker/migrate.sh']
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: runtime
+    image: ar-mart-backend:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: 4100
+      # Inside Docker the API reaches MySQL by its service name, not localhost.
+      DATABASE_URL: mysql://${MYSQL_USER:-armart}:${MYSQL_PASSWORD:-armart}@db:3306/${MYSQL_DATABASE:-armart}
+      UPLOAD_DIR: uploads
+      TZ: Asia/Dhaka
+    ports:
+      - '${API_PORT:-4100}:4100'
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4100/api/v1/health > /dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  db-data:
+  uploads:

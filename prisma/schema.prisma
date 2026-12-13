@@ -1,0 +1,33 @@
+// AR Mart database schema (MySQL 8, Prisma 7).
+//
+// Conventions
+// - Models are PascalCase and singular; tables are snake_case and plural (@@map).
+// - Fields are camelCase. Bilingual text uses the suffixes Bn / En (e.g. nameBn, nameEn).
+// - Money is stored as Int in poisha (1/100 Taka) unless decided otherwise (plan.md §5.2).
+// - Every model gets createdAt / updatedAt unless it is an append-only log.
+// - All DateTime values are UTC in the database (MySQL runs with time zone +00:00).
+//   Convert to Asia/Dhaka only when displaying.
+//
+// After changing this file:  npm run db:migrate -- --name <what-changed>
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+/// One row per seed step: lets `npm run seed` report what ran and when.
+/// Seed steps themselves must be idempotent (upsert), so re-running never duplicates data.
+model SeedHistory {
+  name       String   @id @db.VarChar(100)
+  runCount   Int      @default(1)
+  firstRunAt DateTime @default(now())
+  lastRunAt  DateTime @default(now()) @updatedAt
+
+  @@map("seed_history")
+}
