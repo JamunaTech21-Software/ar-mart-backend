@@ -9,6 +9,8 @@ import '../modules/health/health.docs.js';
 import '../modules/uploads/uploads.docs.js';
 import '../modules/catalog/categories.docs.js';
 import '../modules/content/store-info.docs.js';
+import '../modules/home/home.docs.js';
+import '../modules/catalog/products.docs.js';
 
 const DESCRIPTION = `REST API for the AR Mart storefront and admin panel.
 
