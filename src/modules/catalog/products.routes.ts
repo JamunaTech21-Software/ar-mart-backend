@@ -5,6 +5,8 @@ import { paginationMeta, sendOk } from '../../lib/http/response.js';
 import { parseRequest } from '../../lib/http/validate.js';
 import { prisma } from '../../lib/prisma.js';
 import { loadCategoryTree } from './categories.service.js';
+import { ProductSlugParamsSchema, ReviewsQuerySchema } from './product-detail.schemas.js';
+import { findShowableProductId, getProductDetail } from './product-detail.service.js';
 import { type ProductSummary, toProductSummary } from './product-summary.js';
 import { loadCandidates, loadSummaries } from './products.repository.js';
 import { ProductListQuerySchema } from './products.schemas.js';
@@ -81,4 +83,35 @@ productsRouter.get('/products', async (req, res) => {
     sort,
     facets: buildFacets(candidates, filters, categoryOptions(tree, scope)),
   });
+});
+
+/** GET /api/v1/products/:slug — the product page (PDF 03). Drafts → 404. */
+productsRouter.get('/products/:slug', async (req, res) => {
+  const { params } = parseRequest(req, { params: ProductSlugParamsSchema });
+  sendOk(res, await getProductDetail(prisma, params.slug, new Date()));
+});
+
+/** GET /api/v1/products/:slug/reviews — approved reviews, newest first, paged. */
+productsRouter.get('/products/:slug/reviews', async (req, res) => {
+  const { params, query } = parseRequest(req, {
+    params: ProductSlugParamsSchema,
+    query: ReviewsQuerySchema,
+  });
+  const productId = await findShowableProductId(prisma, params.slug);
+  const where = { productId, status: 'APPROVED' } as const;
+  const [rows, total] = await Promise.all([
+    prisma.review.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+      select: { id: true, rating: true, body: true, authorName: true, createdAt: true },
+    }),
+    prisma.review.count({ where }),
+  ]);
+  sendOk(
+    res,
+    rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+    paginationMeta(query.page, query.limit, total),
+  );
 });

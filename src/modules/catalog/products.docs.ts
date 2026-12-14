@@ -1,6 +1,17 @@
 import { z } from 'zod';
 
-import { errorResponses, registry } from '../../docs/registry.js';
+import {
+  errorResponses,
+  paginatedResponse,
+  registry,
+  successResponse,
+} from '../../docs/registry.js';
+import {
+  ProductDetailSchema,
+  ProductSlugParamsSchema,
+  ReviewSchema,
+  ReviewsQuerySchema,
+} from './product-detail.schemas.js';
 import { ProductSummarySchema } from './product-summary.js';
 import { ProductListMetaSchema, ProductListQuerySchema } from './products.schemas.js';
 
@@ -29,6 +40,43 @@ registry.registerPath({
           }),
         },
       },
+    },
+    ...errorResponses(400, 404, 429),
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/products/{slug}',
+  tags: ['Catalog'],
+  summary: 'Product page',
+  description:
+    'The product page (PDF 03): names, texts for the Description and Usage & storage tabs (sanitised HTML), ' +
+    'breadcrumb, gallery, badges, every weight chip with its own price, discount, stock status and flash-sale price, ' +
+    'rating summary with the 5★–1★ breakdown, and up to 4 related products (ProductSummary). Prices in Taka. ' +
+    'Drafts and unknown slugs → 404. The delivery box and the WhatsApp link come from GET /api/v1/store-info ' +
+    '(deliveryHighlights, whatsappUrl).',
+  request: { params: ProductSlugParamsSchema },
+  responses: {
+    200: {
+      description: 'The product',
+      content: { 'application/json': { schema: successResponse(ProductDetailSchema) } },
+    },
+    ...errorResponses(400, 404, 429),
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/products/{slug}/reviews',
+  tags: ['Catalog'],
+  summary: 'Product reviews',
+  description: 'The Reviews tab (PDF 03): approved reviews only, newest first, paged.',
+  request: { params: ProductSlugParamsSchema, query: ReviewsQuerySchema },
+  responses: {
+    200: {
+      description: 'A page of reviews',
+      content: { 'application/json': { schema: paginatedResponse(ReviewSchema) } },
     },
     ...errorResponses(400, 404, 429),
   },
