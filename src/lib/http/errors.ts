@@ -15,6 +15,22 @@ export const ErrorCode = {
   TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
   SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
+  // Sign-in (Phase 2)
+  OTP_INVALID: 'OTP_INVALID',
+  OTP_EXPIRED: 'OTP_EXPIRED',
+  REGISTRATION_REQUIRED: 'REGISTRATION_REQUIRED',
+  INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
+  TOKEN_INVALID: 'TOKEN_INVALID',
+  ACCOUNT_BLOCKED: 'ACCOUNT_BLOCKED',
+  // Cart and checkout (Phase 3)
+  OUT_OF_STOCK: 'OUT_OF_STOCK',
+  CART_FULL: 'CART_FULL',
+  COUPON_INVALID: 'COUPON_INVALID',
+  CART_EMPTY: 'CART_EMPTY',
+  CART_CHANGED: 'CART_CHANGED',
+  PRICE_CHANGED: 'PRICE_CHANGED',
+  MINIMUM_ORDER_NOT_MET: 'MINIMUM_ORDER_NOT_MET',
+  PAYMENT_METHOD_UNAVAILABLE: 'PAYMENT_METHOD_UNAVAILABLE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -59,5 +75,7 @@ export const notFound = (message = 'Not found') => new AppError(404, ErrorCode.N
 export const conflict = (message = 'This already exists', details?: unknown) =>
   new AppError(409, ErrorCode.CONFLICT, message, details);
 
-export const tooManyRequests = (message = 'Too many requests, please try again later') =>
-  new AppError(429, ErrorCode.TOO_MANY_REQUESTS, message);
+export const tooManyRequests = (
+  message = 'Too many requests, please try again later',
+  details?: unknown,
+) => new AppError(429, ErrorCode.TOO_MANY_REQUESTS, message, details);

@@ -12,6 +12,13 @@ import '../modules/content/store-info.docs.js';
 import '../modules/home/home.docs.js';
 import '../modules/catalog/products.docs.js';
 import '../modules/seo/seo.docs.js';
+import '../modules/auth/auth.docs.js';
+import '../modules/cart/cart.docs.js';
+import '../modules/checkout/checkout.docs.js';
+import '../modules/account/account.docs.js';
+import '../modules/locations/locations.docs.js';
+import '../modules/reviews/reviews.docs.js';
+import '../modules/wishlist/wishlist.docs.js';
 
 const DESCRIPTION = `REST API for the AR Mart storefront and admin panel.
 
@@ -34,6 +41,12 @@ export function openApiDocument() {
       { name: 'System', description: 'Health and service information' },
       { name: 'Catalog', description: 'Categories and products' },
       { name: 'Content', description: 'Store info and home page content' },
+      { name: 'Auth', description: 'Sign in, register, sessions (cookies)' },
+      { name: 'Account', description: 'The signed-in customer: profile and address book' },
+      { name: 'Locations', description: 'Bangladesh divisions, districts and thanas' },
+      { name: 'Cart', description: 'The shopping cart (guests and customers)' },
+      { name: 'Checkout', description: 'Delivery options, price for an address, placing orders' },
+      { name: 'Wishlist', description: "The signed-in customer's saved products" },
       { name: 'Uploads', description: 'Image uploads (admin)' },
     ],
   });

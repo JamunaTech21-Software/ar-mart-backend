@@ -1,9 +1,11 @@
 import { createApp } from './app.js';
 import { config } from './config/env.js';
+import { startScheduler } from './jobs/scheduler.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
 
 const app = createApp();
+const stopScheduler = startScheduler();
 
 const server = app.listen(config.port, () => {
   logger.info({ env: config.env, port: config.port }, 'AR Mart API listening');
@@ -11,6 +13,7 @@ const server = app.listen(config.port, () => {
 
 function shutdown(signal: string): void {
   logger.info({ signal }, 'Shutting down');
+  stopScheduler();
   server.close(() => {
     prisma
       .$disconnect()
