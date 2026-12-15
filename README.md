@@ -53,7 +53,20 @@ the announcement bar, home section content and 3 testimonials.
 - Images are copied to the `uploads` volume as `<folder>/sample/<file>`, e.g. `http://localhost:4100/uploads/products/sample/chili-powder.jpg`.
 - Loading is safe to repeat: missing rows are added, existing ones (and your edits) are kept. The flash sale and hero
   schedule are moved relative to today on every run, so there is always a running sale.
+- A sample customer for the sign-in and account pages: **Rahima Akter**, phone `01712345678`, email `rahima@example.com`, password `armart-demo-123`.
 - Sample data is **never loaded in production**, even if the seed is run there.
+
+### Signing in during development
+
+No SMS or email is sent locally: the messages are written to the API log.
+
+```bash
+docker compose logs api | grep "mock SMS"     # the 6-digit sign-in code
+docker compose logs api | grep "mock email"   # the password reset link
+```
+
+Login uses two HttpOnly cookies (`am_access`, 15 minutes; `am_refresh`, 30 days, sent only to `/api/v1/auth`).
+When a request returns **401**, call `POST /api/v1/auth/refresh` once and retry.
 
 ### Everyday commands
 
@@ -77,7 +90,8 @@ docker compose down                        # stop and remove containers (data is
 ### Calling the API from the frontend
 
 - Allowed browser origins come from `CORS_ORIGINS` in `.env` (default `http://localhost:3000`). If your Next.js app runs elsewhere, add it there (comma-separated) and run `docker compose up -d`. Other origins get **403 FORBIDDEN**.
-- Send cookies: `fetch(url, { credentials: 'include' })`.
+- **Call the API through the frontend's own domain.** Add a Next.js rewrite from `/api/v1/:path*` to `{API}/api/v1/:path*` and call `/api/v1/...` from the browser. The login cookies are then first-party; Safari and Chrome block cookies from another site. Server components forward the visitor's `Cookie` header to the API.
+- Add the frontend's own address (e.g. `https://ar-mart.vercel.app`) to `CORS_ORIGINS`: browsers send it as `Origin` on sign-in requests, and other origins get **403**.
 - **Next.js server-side requests** (SSR, route handlers) should send the header `X-Internal-Key: <INTERNAL_API_KEY>` so they skip the per-IP rate limit. Set `INTERNAL_API_KEY` in this `.env` (32+ characters, e.g. `openssl rand -hex 32`) and the same value in the frontend's **server-only** env. Never put it in `NEXT_PUBLIC_*` or browser code.
 - Images: add the API host to `images.remotePatterns` in `next.config` (e.g. `http://localhost:4100/uploads/**`).
 - Every response has an `X-Request-Id` header. Quote it when reporting a bug.

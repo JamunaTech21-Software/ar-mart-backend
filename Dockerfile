@@ -28,6 +28,9 @@ COPY package.json package-lock.json ./
 # --omit=optional/peer: @prisma/client lists prisma and typescript as optional peers. npm marks them
 #   "devOptional" because they are also dev dependencies, and --omit=dev alone keeps them (~320 MB).
 RUN npm ci --omit=dev --omit=optional --omit=peer --ignore-scripts && npm cache clean --force
+# Password hashing (@node-rs/argon2) ships its compiled code as optional, platform-specific packages,
+# which --omit=optional leaves out. Take them from the deps stage (same base image and platform).
+COPY --from=deps /app/node_modules/@node-rs/ ./node_modules/@node-rs/
 COPY --from=build /app/dist ./dist
 RUN mkdir -p /app/uploads && chown -R node:node /app/uploads
 USER node

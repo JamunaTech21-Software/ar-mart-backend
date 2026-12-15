@@ -2,6 +2,8 @@ import { config } from '../../config/env.js';
 import type { SeedStep } from './runner.js';
 import { seedSampleCatalog } from './sample/catalog.js';
 import { seedSampleContent } from './sample/content.js';
+import { seedSampleCoupons } from './sample/coupons.js';
+import { seedSampleCustomers } from './sample/customers.js';
 import { copySampleImages } from './sample/images.js';
 
 /** Sample data must never reach the live shop: these steps do nothing in production. */
@@ -35,4 +37,6 @@ export const seedSteps: readonly SeedStep[] = [
   }),
   sampleOnly({ name: 'sample-catalog', run: seedSampleCatalog }),
   sampleOnly({ name: 'sample-content', run: seedSampleContent }),
+  sampleOnly({ name: 'sample-customers', run: seedSampleCustomers }),
+  sampleOnly({ name: 'sample-coupons', run: seedSampleCoupons }),
 ];

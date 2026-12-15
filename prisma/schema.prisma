@@ -40,24 +40,25 @@ model SeedHistory {
 /// Product category. Two levels in the designs (Spices › Ground spices); the tree allows more.
 /// Drives the storefront menu, category nav and category tiles (PDF 17).
 model Category {
-  id         Int        @id @default(autoincrement())
-  nameBn     String     @db.VarChar(120)
-  nameEn     String     @db.VarChar(120)
-  slug       String     @unique @db.VarChar(140)
-  parentId   Int?
-  parent     Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children   Category[] @relation("CategoryTree")
+  id               Int              @id @default(autoincrement())
+  nameBn           String           @db.VarChar(120)
+  nameEn           String           @db.VarChar(120)
+  slug             String           @unique @db.VarChar(140)
+  parentId         Int?
+  parent           Category?        @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children         Category[]       @relation("CategoryTree")
   /// Uploaded image path (relative to UPLOAD_DIR, from POST /uploads/images?folder=categories).
-  imagePath  String?    @db.VarChar(255)
+  imagePath        String?          @db.VarChar(255)
   /// Icon name instead of an image ("Square image or pick an icon", PDF 17); one of CATEGORY_ICONS
   /// in src/modules/content/content.schemas.ts.
-  icon       String?    @db.VarChar(60)
+  icon             String?          @db.VarChar(60)
   /// Menu order (drag to reorder, PDF 17). Lower comes first.
-  sortOrder  Int        @default(0)
-  showInMenu Boolean    @default(true)
-  products   Product[]
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  sortOrder        Int              @default(0)
+  showInMenu       Boolean          @default(true)
+  products         Product[]
+  couponCategories CouponCategory[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   @@index([parentId, sortOrder])
   @@map("categories")
@@ -136,6 +137,9 @@ model Product {
   images             ProductImage[]
   tags               ProductTag[]
   reviews            Review[]
+  wishlistItems      WishlistItem[]
+  couponProducts     CouponProduct[]
+  orderItems         OrderItem[]
   // Kept up to date by the services (approved reviews, delivered orders) so lists can
   // filter by rating and sort by popularity without aggregating on every request.
   ratingAverage      Decimal          @default(0) @db.Decimal(3, 2)
@@ -161,6 +165,8 @@ model ProductVariant {
   product           Product         @relation("ProductVariants", fields: [productId], references: [id], onDelete: Cascade)
   defaultOf         Product?        @relation("DefaultVariant")
   flashSaleItems    FlashSaleItem[]
+  cartItems         CartItem[]
+  orderItems        OrderItem[]
   /// Chip label on the product page, e.g. "২৫০ গ্রাম" / "250g".
   labelBn           String          @db.VarChar(60)
   labelEn           String          @db.VarChar(60)
@@ -216,10 +222,14 @@ model Review {
   rating     Int          @db.TinyInt
   body       String?      @db.Text
   authorName String       @db.VarChar(100)
+  /// Set for reviews written by a logged-in customer (P2-BE-09); null for older/imported reviews.
+  customerId Int?
+  customer   Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
   status     ReviewStatus @default(PENDING)
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
 
+  @@unique([productId, customerId])
   @@index([productId, status, createdAt])
   @@map("reviews")
 }
@@ -343,6 +353,7 @@ model FlashSaleItem {
   /// The variant on sale (its product is variant.product).
   variantId     Int
   variant       ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  orderItems    OrderItem[]
   /// Sale price in poisha; the variant price is shown struck through.
   salePrice     Int
   /// Units offered in this sale; the bar shows soldCount / quantityLimit.
@@ -374,4 +385,524 @@ model Testimonial {
 
   @@index([isActive, sortOrder])
   @@map("testimonials")
+}
+
+// ------------------------------------------------------------------ Customers (Phase 2)
+
+enum CustomerStatus {
+  ACTIVE
+  BLOCKED
+}
+
+/// A shopper account. Signs in with a phone OTP and/or email + password.
+model Customer {
+  id                  Int                  @id @default(autoincrement())
+  name                String               @db.VarChar(100)
+  /// Bangladeshi mobile number, stored as 01XXXXXXXXX. Only set after an OTP proves the number.
+  phone               String?              @unique @db.VarChar(11)
+  phoneVerifiedAt     DateTime?
+  /// Lower-case. Unique when set.
+  email               String?              @unique @db.VarChar(191)
+  /// argon2id hash; null for phone-only accounts.
+  passwordHash        String?              @db.VarChar(255)
+  status              CustomerStatus       @default(ACTIVE)
+  lastLoginAt         DateTime?
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  addresses           Address[]
+  wishlistItems       WishlistItem[]
+  reviews             Review[]
+  cart                Cart?
+  orders              Order[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  @@map("customers")
+}
+
+enum OtpPurpose {
+  SIGN_IN
+}
+
+/// One SMS code. Only a hash is stored; a code is used once and dies after 5 wrong tries.
+model OtpCode {
+  id         Int        @id @default(autoincrement())
+  phone      String     @db.VarChar(11)
+  purpose    OtpPurpose @default(SIGN_IN)
+  /// HMAC-SHA256 of phone + code.
+  codeHash   String     @db.Char(64)
+  expiresAt  DateTime
+  attempts   Int        @default(0)
+  consumedAt DateTime?
+  ip         String?    @db.VarChar(45)
+  createdAt  DateTime   @default(now())
+
+  @@index([phone, purpose, createdAt])
+  @@map("otp_codes")
+}
+
+/// Long-lived login (30 days), rotated on every use. All tokens from one login share a family;
+/// a revoked token used again means it was stolen, and the whole family is revoked.
+model RefreshToken {
+  id         Int       @id @default(autoincrement())
+  customerId Int
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// HMAC-SHA256 of the token; the token itself is only in the visitor's cookie.
+  tokenHash  String    @unique @db.Char(64)
+  familyId   String    @db.Char(36)
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  userAgent  String?   @db.VarChar(255)
+  ip         String?   @db.VarChar(45)
+  createdAt  DateTime  @default(now())
+
+  @@index([customerId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+/// "Forgot password" link (1 hour, single use).
+model PasswordResetToken {
+  id         Int       @id @default(autoincrement())
+  customerId Int
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique @db.Char(64)
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([customerId])
+  @@map("password_reset_tokens")
+}
+
+enum AddressLabel {
+  HOME
+  OFFICE
+  OTHER
+}
+
+/// Saved delivery address (PDF 09 "Saved addresses"). One per customer is the default.
+model Address {
+  id            Int          @id @default(autoincrement())
+  customerId    Int
+  customer      Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  label         AddressLabel @default(HOME)
+  recipientName String       @db.VarChar(100)
+  /// 01XXXXXXXXX
+  phone         String       @db.VarChar(11)
+  divisionId    Int
+  division      Division     @relation(fields: [divisionId], references: [id], onDelete: Restrict)
+  districtId    Int
+  district      District     @relation(fields: [districtId], references: [id], onDelete: Restrict)
+  thanaId       Int
+  thana         Thana        @relation(fields: [thanaId], references: [id], onDelete: Restrict)
+  /// House, road, area.
+  addressLine   String       @db.VarChar(255)
+  isDefault     Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([customerId, isDefault])
+  @@map("addresses")
+}
+
+model WishlistItem {
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId  Int
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([customerId, productId])
+  @@index([productId])
+  @@map("wishlist_items")
+}
+
+// ------------------------------------------------------------------ Bangladesh locations
+// Inserted by the migration (ids are fixed, so addresses stay valid in every environment).
+// Source: github.com/nuhil/bangladesh-geocode (MIT): 8 divisions, 64 districts, 495 upazilas,
+// plus Dhaka's 19 metropolitan (postal) thanas with isCityArea = true.
+
+model Division {
+  id        Int        @id
+  nameBn    String     @db.VarChar(60)
+  nameEn    String     @db.VarChar(60)
+  districts District[]
+  orders    Order[]
+  addresses Address[]
+
+  @@map("divisions")
+}
+
+model District {
+  id         Int               @id
+  divisionId Int
+  division   Division          @relation(fields: [divisionId], references: [id], onDelete: Restrict)
+  nameBn     String            @db.VarChar(60)
+  nameEn     String            @db.VarChar(60)
+  thanas     Thana[]
+  addresses  Address[]
+  zoneArea   DeliveryZoneArea?
+  orders     Order[]
+
+  @@index([divisionId])
+  @@map("districts")
+}
+
+/// Upazila, or a metropolitan thana inside a city (isCityArea).
+model Thana {
+  id         Int               @id
+  districtId Int
+  district   District          @relation(fields: [districtId], references: [id], onDelete: Restrict)
+  nameBn     String            @db.VarChar(80)
+  nameEn     String            @db.VarChar(80)
+  isCityArea Boolean           @default(false)
+  addresses  Address[]
+  zoneArea   DeliveryZoneArea?
+  orders     Order[]
+
+  @@index([districtId])
+  @@map("thanas")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Cart and checkout (Phase 3). Carts hold variants and quantities only: prices are always
+// recalculated (src/modules/cart/pricing.ts). Orders keep a snapshot of what was bought.
+
+/// A guest's cart (found by the hashed `am_cart` cookie) or a customer's (one per account).
+model Cart {
+  id         Int        @id @default(autoincrement())
+  customerId Int?       @unique
+  customer   Customer?  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// HMAC of the guest cookie token; null for customer carts.
+  tokenHash  String?    @unique @db.Char(64)
+  /// Applied coupon (Phase 3B); re-checked on every read.
+  couponId   Int?
+  coupon     Coupon?    @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  items      CartItem[]
+  createdAt  DateTime   @default(now())
+  /// Touched on every change: guest carts unused for 30 days are deleted.
+  updatedAt  DateTime   @updatedAt
+
+  @@index([customerId, updatedAt])
+  @@index([updatedAt])
+  @@map("carts")
+}
+
+model CartItem {
+  id        Int            @id @default(autoincrement())
+  cartId    Int
+  cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variantId Int
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  quantity  Int
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@unique([cartId, variantId])
+  @@index([variantId])
+  @@map("cart_items")
+}
+
+/// Delivery zones (PDF 21). The address decides the zone: thana area → district area → default.
+model DeliveryZone {
+  id        Int                @id @default(autoincrement())
+  nameBn    String             @db.VarChar(80)
+  nameEn    String             @db.VarChar(80)
+  /// "Covers" column on PDF 21, e.g. "Dhaka city corporations".
+  coversBn  String             @db.VarChar(160)
+  coversEn  String             @db.VarChar(160)
+  /// Delivery charge in poisha.
+  charge    Int
+  /// Delivery time text, e.g. "২৪ ঘণ্টায়" / "24 hours".
+  etaBn     String             @db.VarChar(60)
+  etaEn     String             @db.VarChar(60)
+  /// The zone for every place not listed in any zone's areas (exactly one).
+  isDefault Boolean            @default(false)
+  isActive  Boolean            @default(true)
+  sortOrder Int                @default(0)
+  areas     DeliveryZoneArea[]
+  orders    Order[]
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@map("delivery_zones")
+}
+
+/// One district or one thana in a zone. A place belongs to at most one zone.
+model DeliveryZoneArea {
+  id         Int          @id @default(autoincrement())
+  zoneId     Int
+  zone       DeliveryZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  districtId Int?         @unique
+  district   District?    @relation(fields: [districtId], references: [id], onDelete: Restrict)
+  thanaId    Int?         @unique
+  thana      Thana?       @relation(fields: [thanaId], references: [id], onDelete: Restrict)
+
+  @@index([zoneId])
+  @@map("delivery_zone_areas")
+}
+
+/// Store-wide checkout settings (PDF 21). Single row, id 1, created by the migration.
+model StoreSetting {
+  id                 Int      @id @default(1)
+  /// Free delivery when the subtotal (before the coupon) reaches this, in poisha; null = never.
+  freeDeliveryOver   Int?
+  /// Smallest subtotal (before the coupon) that can be ordered, in poisha.
+  minimumOrder       Int      @default(0)
+  /// Card orders not paid within this many minutes are cancelled (Phase 3C).
+  unpaidOrderMinutes Int      @default(30)
+  updatedAt          DateTime @updatedAt
+
+  @@map("store_settings")
+}
+
+enum PaymentMethod {
+  COD
+  CARD
+  BKASH
+  NAGAD
+}
+
+/// Payment methods on the checkout page (PDF 05) and their switches (PDF 21).
+model PaymentMethodSetting {
+  method        PaymentMethod @id
+  isEnabled     Boolean       @default(false)
+  nameBn        String        @db.VarChar(60)
+  nameEn        String        @db.VarChar(60)
+  descriptionBn String        @db.VarChar(160)
+  descriptionEn String        @db.VarChar(160)
+  sortOrder     Int           @default(0)
+  updatedAt     DateTime      @updatedAt
+
+  @@map("payment_method_settings")
+}
+
+enum CouponType {
+  PERCENT
+  FIXED
+  FREE_DELIVERY
+}
+
+enum CouponScope {
+  ALL
+  CATEGORIES
+  PRODUCTS
+}
+
+/// Discount codes (PDF 19). Applied in Phase 3B.
+model Coupon {
+  id          Int                @id @default(autoincrement())
+  /// Stored upper-case; matched case-insensitively.
+  code        String             @unique @db.VarChar(40)
+  type        CouponType
+  /// PERCENT: 1–100. FIXED: poisha. FREE_DELIVERY: 0.
+  value       Int                @default(0)
+  /// Smallest subtotal (before the coupon) the code works on, in poisha.
+  minOrder    Int                @default(0)
+  /// Total uses allowed; null = unlimited.
+  usageLimit  Int?
+  usedCount   Int                @default(0)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  isActive    Boolean            @default(true)
+  scope       CouponScope        @default(ALL)
+  categories  CouponCategory[]
+  products    CouponProduct[]
+  carts       Cart[]
+  redemptions CouponRedemption[]
+  orders      Order[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@map("coupons")
+}
+
+/// Scope CATEGORIES: these categories and their sub-categories.
+model CouponCategory {
+  couponId   Int
+  coupon     Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  categoryId Int
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([couponId, categoryId])
+  @@index([categoryId])
+  @@map("coupon_categories")
+}
+
+/// Scope PRODUCTS: these products.
+model CouponProduct {
+  couponId  Int
+  coupon    Coupon  @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  productId Int
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([couponId, productId])
+  @@index([productId])
+  @@map("coupon_products")
+}
+
+/// One use of a coupon. Unique per phone: deleted again when an unpaid order is cancelled.
+model CouponRedemption {
+  id        Int      @id @default(autoincrement())
+  couponId  Int
+  coupon    Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  phone     String   @db.VarChar(11)
+  orderId   Int      @unique
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([couponId, phone])
+  @@map("coupon_redemptions")
+}
+
+enum OrderStatus {
+  /// Card orders before payment; not shown to the admin as new.
+  AWAITING_PAYMENT
+  PENDING
+  CONFIRMED
+  PACKED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  FAILED
+  REFUNDED
+}
+
+model Order {
+  id                    Int                  @id @default(autoincrement())
+  /// "AR-" + (10000 + id), set in the same transaction right after the insert.
+  orderNo               String?              @unique @db.VarChar(16)
+  customerId            Int?
+  customer              Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  name                  String               @db.VarChar(100)
+  phone                 String               @db.VarChar(11)
+  email                 String?              @db.VarChar(191)
+  /// Location ids are fixed and never deleted, so they are a safe part of the snapshot.
+  divisionId            Int
+  division              Division             @relation(fields: [divisionId], references: [id], onDelete: Restrict)
+  districtId            Int
+  district              District             @relation(fields: [districtId], references: [id], onDelete: Restrict)
+  thanaId               Int
+  thana                 Thana                @relation(fields: [thanaId], references: [id], onDelete: Restrict)
+  addressLine           String               @db.VarChar(255)
+  zoneId                Int?
+  zone                  DeliveryZone?        @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  zoneNameBn            String               @db.VarChar(80)
+  zoneNameEn            String               @db.VarChar(80)
+  zoneEtaBn             String               @db.VarChar(60)
+  zoneEtaEn             String               @db.VarChar(60)
+  /// Money in poisha. total = subtotal − discount + deliveryCharge.
+  subtotal              Int
+  discount              Int                  @default(0)
+  deliveryCharge        Int
+  total                 Int
+  couponId              Int?
+  coupon                Coupon?              @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  couponCode            String?              @db.VarChar(40)
+  paymentMethod         PaymentMethod
+  paymentStatus         PaymentStatus        @default(UNPAID)
+  status                OrderStatus
+  note                  String?              @db.VarChar(500)
+  /// UUID made once by the checkout page: a repeated submit returns the same order.
+  checkoutId            String               @unique @db.Char(36)
+  /// HMAC of the token that lets this browser open the confirmation page (Phase 4).
+  confirmationTokenHash String               @db.Char(64)
+  /// Card orders: cancelled if not paid by then (Phase 3C).
+  paymentDueAt          DateTime?
+  ip                    String?              @db.VarChar(45)
+  items                 OrderItem[]
+  history               OrderStatusHistory[]
+  payments              Payment[]
+  redemption            CouponRedemption?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([phone, createdAt])
+  @@index([status, createdAt])
+  @@index([paymentStatus, paymentDueAt])
+  @@map("orders")
+}
+
+/// What was bought, as it was at checkout (names, SKU, image and prices are copied).
+model OrderItem {
+  id              Int             @id @default(autoincrement())
+  orderId         Int
+  order           Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId       Int?
+  product         Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId       Int?
+  variant         ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  /// Set when the flash-sale price was charged (its soldCount is given back if the order is cancelled).
+  flashSaleItemId Int?
+  flashSaleItem   FlashSaleItem?  @relation(fields: [flashSaleItemId], references: [id], onDelete: SetNull)
+  productNameBn   String          @db.VarChar(200)
+  productNameEn   String          @db.VarChar(200)
+  variantLabelBn  String          @db.VarChar(60)
+  variantLabelEn  String          @db.VarChar(60)
+  sku             String          @db.VarChar(64)
+  imagePath       String?         @db.VarChar(255)
+  /// Poisha.
+  unitPrice       Int
+  compareAtPrice  Int?
+  quantity        Int
+  lineTotal       Int
+  /// Ordered while out of stock (allowPreorder): stock was not reduced for it.
+  isPreorder      Boolean         @default(false)
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model OrderStatusHistory {
+  id         Int         @id @default(autoincrement())
+  orderId    Int
+  order      Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status     OrderStatus
+  note       String?     @db.VarChar(500)
+  /// Internal notes are shown in the admin only (PDF 14), never to the customer.
+  isInternal Boolean     @default(false)
+  createdAt  DateTime    @default(now())
+
+  @@index([orderId, createdAt])
+  @@map("order_status_history")
+}
+
+enum PaymentProvider {
+  STRIPE
+}
+
+/// A card payment attempt (Phase 3C).
+model Payment {
+  id        Int             @id @default(autoincrement())
+  orderId   Int
+  order     Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider  PaymentProvider
+  /// e.g. the Stripe PaymentIntent id.
+  intentId  String          @unique @db.VarChar(255)
+  status    PaymentStatus   @default(UNPAID)
+  /// Poisha.
+  amount    Int
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+/// Webhook events already handled (Stripe may send one more than once).
+model PaymentEvent {
+  id         String   @id @db.VarChar(255)
+  type       String   @db.VarChar(100)
+  receivedAt DateTime @default(now())
+
+  @@map("payment_events")
 }

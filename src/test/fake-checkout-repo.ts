@@ -1,0 +1,91 @@
+import {
+  type CheckoutRepository,
+  type NewOrder,
+  OrderConflict,
+  type OrderRow,
+} from '../modules/checkout/checkout.repository.js';
+import { cartState } from './fake-cart-repo.js';
+
+/**
+ * In-memory stand-in for checkout.repository: records each NewOrder and returns it as an OrderRow.
+ *   vi.mock('./checkout.repository.js', async (orig) => ({ ...(await orig()), checkoutRepository: (await import('../../test/fake-checkout-repo.js')).fakeCheckoutRepo }));
+ */
+export const checkoutState = {
+  orders: [] as { input: NewOrder; row: OrderRow }[],
+  /** Make the next placeOrder throw this conflict (once). */
+  failNext: null as OrderConflict['reason'] | null,
+  failVariant: undefined as number | undefined,
+};
+let nextId = 1;
+
+export function resetFakeCheckout(): void {
+  checkoutState.orders = [];
+  checkoutState.failNext = null;
+  checkoutState.failVariant = undefined;
+}
+
+function toRow(id: number, o: NewOrder): OrderRow {
+  return {
+    id,
+    orderNo: `AR-${String(10000 + id)}`,
+    customerId: o.customerId,
+    status: o.status,
+    paymentStatus: 'UNPAID',
+    paymentMethod: o.paymentMethod,
+    createdAt: new Date(),
+    name: o.name,
+    phone: o.phone,
+    email: o.email,
+    addressLine: o.addressLine,
+    divisionId: o.divisionId,
+    districtId: o.districtId,
+    thanaId: o.thanaId,
+    zoneNameBn: o.zone.nameBn,
+    zoneNameEn: o.zone.nameEn,
+    zoneEtaBn: o.zone.etaBn,
+    zoneEtaEn: o.zone.etaEn,
+    subtotal: o.subtotal,
+    discount: o.discount,
+    deliveryCharge: o.deliveryCharge,
+    total: o.total,
+    couponCode: o.coupon?.code ?? null,
+    note: o.note,
+    confirmationTokenHash: o.confirmationTokenHash,
+    items: o.lines.map((l) => ({
+      productId: l.productId,
+      variantId: l.variantId,
+      productNameBn: l.productNameBn,
+      productNameEn: l.productNameEn,
+      variantLabelBn: l.variantLabelBn,
+      variantLabelEn: l.variantLabelEn,
+      sku: l.sku,
+      imagePath: l.imagePath,
+      unitPrice: l.unitPrice,
+      compareAtPrice: l.compareAtPrice,
+      quantity: l.quantity,
+      lineTotal: l.unitPrice * l.quantity,
+      isPreorder: l.isPreorder,
+    })),
+  };
+}
+
+export const fakeCheckoutRepo: CheckoutRepository = {
+  findByCheckoutId: (_db, checkoutId) =>
+    Promise.resolve(
+      checkoutState.orders.find((o) => o.input.checkoutId === checkoutId)?.row ?? null,
+    ),
+  placeOrder: (_db, o) => {
+    if (checkoutState.failNext) {
+      const reason = checkoutState.failNext;
+      checkoutState.failNext = null;
+      return Promise.reject(new OrderConflict(reason, checkoutState.failVariant));
+    }
+    const row = toRow(nextId++, o);
+    checkoutState.orders.push({ input: o, row });
+    // Like the real transaction: the cart is emptied and its coupon taken off.
+    cartState.items = cartState.items.filter((i) => i.cartId !== o.cartId);
+    const cart = cartState.carts.find((c) => c.id === o.cartId);
+    if (cart) cart.couponId = null;
+    return Promise.resolve(row);
+  },
+};

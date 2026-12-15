@@ -45,8 +45,14 @@ const schema = z
 
     JWT_ACCESS_SECRET: secret,
     JWT_REFRESH_SECRET: secret,
-    JWT_ACCESS_TTL: z.string().default('15m'),
-    JWT_REFRESH_TTL: z.string().default('30d'),
+    JWT_ACCESS_TTL: z
+      .string()
+      .regex(/^\d+[smhd]$/, 'must look like 15m, 1h or 30d')
+      .default('15m'),
+    JWT_REFRESH_TTL: z
+      .string()
+      .regex(/^\d+[smhd]$/, 'must look like 15m, 1h or 30d')
+      .default('30d'),
 
     CORS_ORIGINS: csvUrls,
     PUBLIC_URL: z.url({ error: 'must be a full URL, e.g. https://api.armart.com' }),
@@ -69,6 +75,21 @@ const schema = z
 
     // Only the mock provider exists until go-live (Phase 10); add real providers to this list.
     SMS_PROVIDER: z.enum(['mock']).default('mock'),
+    // Mock messages (SMS codes, password reset links) go to the server log. Refused in production
+    // unless this is true: only for a demo server whose log only the team can read.
+    ALLOW_MOCK_MESSAGES_IN_PRODUCTION: z
+      .enum(['true', 'false'], { error: 'must be true or false' })
+      .default('false')
+      .transform((value) => value === 'true'),
+    // Storefront address for links in messages (password reset). Defaults to the first CORS origin.
+    STOREFRONT_URL: z.url({ error: 'must be a full URL, e.g. https://armart.com' }).optional(),
+
+    // Demo only: the storefront runs on another site than the API (e.g. localhost:3000 calling a
+    // tunnel URL). Cookies become SameSite=None; Secure, so the API must be reached over HTTPS.
+    CROSS_SITE_COOKIES: z
+      .enum(['true', 'false'], { error: 'must be true or false' })
+      .default('false')
+      .transform((value) => value === 'true'),
 
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
@@ -116,6 +137,15 @@ const schema = z
         });
       }
     }
+    // SMS_PROVIDER is only 'mock' until a real provider is added; then also check `=== 'mock'`.
+    if (!env.ALLOW_MOCK_MESSAGES_IN_PRODUCTION) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMS_PROVIDER'],
+        message:
+          'mock only writes codes to the log; choose a real provider (or set ALLOW_MOCK_MESSAGES_IN_PRODUCTION=true for a demo)',
+      });
+    }
     if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
       ctx.addIssue({
         code: 'custom',
@@ -157,6 +187,20 @@ function build(env: z.infer<typeof schema>) {
       webhookSecret: env.STRIPE_WEBHOOK_SECRET ?? null,
     },
     sms: { provider: env.SMS_PROVIDER },
+    /** Mock SMS / email are allowed (always outside production). */
+    mockMessagesAllowed: env.NODE_ENV !== 'production' || env.ALLOW_MOCK_MESSAGES_IN_PRODUCTION,
+    storefrontUrl: (env.STOREFRONT_URL ?? env.CORS_ORIGINS[0] ?? 'http://localhost:3000').replace(
+      /\/+$/,
+      '',
+    ),
+    /**
+     * Login and cart cookies: Secure on HTTPS (production); plain http://localhost works in
+     * development. SameSite=None (only with CROSS_SITE_COOKIES) is accepted by browsers only with Secure.
+     */
+    cookies: {
+      secure: env.NODE_ENV === 'production' || env.CROSS_SITE_COOKIES,
+      sameSite: env.CROSS_SITE_COOKIES ? ('none' as const) : ('lax' as const),
+    },
     logLevel: env.LOG_LEVEL,
     trustProxy: env.TRUST_PROXY,
     rateLimit: {
