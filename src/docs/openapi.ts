@@ -47,7 +47,7 @@ export function openApiDocument() {
       { name: 'Locations', description: 'Bangladesh divisions, districts and thanas' },
       { name: 'Cart', description: 'The shopping cart (guests and customers)' },
       { name: 'Checkout', description: 'Delivery options, price for an address, placing orders' },
-      { name: 'Orders', description: 'After checkout: confirmation and tracking' },
+      { name: 'Orders', description: 'After checkout: confirmation, tracking, my orders' },
       { name: 'Wishlist', description: "The signed-in customer's saved products" },
       { name: 'Uploads', description: 'Image uploads (admin)' },
     ],

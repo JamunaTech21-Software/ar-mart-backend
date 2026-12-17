@@ -100,7 +100,34 @@ export const fakeCheckoutRepo: CheckoutRepository = {
 };
 
 /** Same rules as the real orders.repository (its SQL is checked against MySQL, not here). */
+const ofCustomer = (customerId: number) =>
+  checkoutState.orders.map((o) => o.row).filter((r) => r.customerId === customerId);
 export const fakeOrdersRepo: OrdersRepository = {
+  list: (_db, customerId, statuses, page, limit) => {
+    const all = ofCustomer(customerId)
+      .filter((r) => !statuses || statuses.includes(r.status))
+      .sort((a, b) => b.id - a.id);
+    const rows = all.slice((page - 1) * limit, page * limit);
+    return Promise.resolve({
+      rows: rows.map((r) => ({ ...r, _count: { items: r.items.length } })),
+      total: all.length,
+    });
+  },
+  countByStatus: (_db, customerId) =>
+    Promise.resolve(ofCustomer(customerId).map((r) => ({ status: r.status, count: 1 }))),
+  saved: (_db, customerId, statuses) =>
+    Promise.resolve(
+      ofCustomer(customerId)
+        .filter((r) => statuses.includes(r.status))
+        .reduce(
+          (sum, r) =>
+            r.items.reduce(
+              (s, i) => s + Math.max((i.compareAtPrice ?? 0) - i.unitPrice, 0) * i.quantity,
+              sum + r.discount,
+            ),
+          0,
+        ),
+    ),
   changeStatus: (_db, c) => {
     const row = checkoutState.orders.find((o) => o.row.id === c.orderId)?.row;
     if (row?.status !== c.from) return Promise.resolve(false);

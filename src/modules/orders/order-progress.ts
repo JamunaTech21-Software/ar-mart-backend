@@ -26,6 +26,14 @@ export interface HistoryEntry {
   createdAt: Date;
 }
 
+/** The PDF 09 tabs. Together they cover every status, so the tabs add up to "All". */
+export const ORDER_FILTERS = {
+  all: null,
+  ongoing: ['AWAITING_PAYMENT', 'PENDING', 'CONFIRMED', 'PACKED', 'SHIPPED'],
+  completed: ['DELIVERED'],
+  cancelled: ['CANCELLED', 'RETURNED'],
+} as const satisfies Record<string, readonly OrderStatus[] | null>;
+
 const rank = (status: OrderStatus) => (FLOW as readonly OrderStatus[]).indexOf(status);
 
 /** When the shop received the order: at checkout (COD), or when the card was paid. */

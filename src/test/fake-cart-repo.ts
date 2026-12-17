@@ -121,6 +121,12 @@ export const fakeCartRepo: CartRepository = {
       });
     return Promise.resolve();
   },
+  raiseQuantity: (_db, cartId, variantId, quantity) => {
+    const i = cartState.items.find((x) => x.cartId === cartId && x.variantId === variantId);
+    if (i) i.quantity = Math.max(i.quantity, quantity);
+    else cartState.items.push({ id: nextId++, cartId, variantId, quantity, seq: seq++ });
+    return Promise.resolve();
+  },
   setQuantity: (_db, itemId, quantity) => {
     const i = cartState.items.find((x) => x.id === itemId);
     if (i) i.quantity = quantity;
