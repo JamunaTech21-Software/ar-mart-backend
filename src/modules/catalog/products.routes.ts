@@ -53,7 +53,8 @@ productsRouter.get('/products', async (req, res) => {
   const terms = searchTerms(query.q);
   const sort = query.sort ?? (terms.length ? 'relevance' : 'popular');
 
-  const candidates = await loadCandidates(prisma, scope ? subtreeIds(scope) : null, terms);
+  const now = new Date();
+  const candidates = await loadCandidates(prisma, scope ? subtreeIds(scope) : null, terms, now);
   const matched = candidates.flatMap((product): Ranked[] => {
     const variant = shownVariant(product, filters);
     return variant ? [{ product, variant }] : [];
@@ -68,6 +69,7 @@ productsRouter.get('/products', async (req, res) => {
       await loadSummaries(
         prisma,
         pageRows.map((r) => r.product.id),
+        now,
       )
     ).map((row) => [row.id, row]),
   );

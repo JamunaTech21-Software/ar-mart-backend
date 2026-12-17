@@ -32,6 +32,7 @@ const variant = (over: Partial<ProductSummaryRow['defaultVariant'] & object> = {
   compareAtPrice: 21000,
   stock: 142,
   lowStockThreshold: 20,
+  flashSaleItems: [],
   ...over,
 });
 const product = (id: number, over: Partial<ProductSummaryRow> = {}): ProductSummaryRow => ({
@@ -97,6 +98,7 @@ describe('money and product cards', () => {
         labelEn: '250g',
         price: 180,
         compareAtPrice: 210,
+        flashSale: null,
       },
       discountPercent: 14,
       stockStatus: 'IN_STOCK',
@@ -106,6 +108,27 @@ describe('money and product cards', () => {
       soldCount: 1240,
     });
     expect(JSON.stringify(card)).not.toMatch(/costPrice|"stock"|lowStockThreshold/);
+  });
+
+  it('flash sale: the card has the price the cart charges, only while units are left and it is cheaper', () => {
+    const endsAt = new Date('2026-12-20T10:00:00Z');
+    const card = (over: object = {}) => {
+      const sale = { salePrice: 16500, quantityLimit: 100, soldCount: 65, ...over };
+      const onSale = variant({ flashSaleItems: [{ ...sale, flashSale: { endsAt } }] });
+      return toProductSummary(product(1, { defaultVariant: onSale }))?.variant;
+    };
+    expect(card()).toMatchObject({
+      price: 180,
+      compareAtPrice: 210,
+      flashSale: {
+        salePrice: 165,
+        discountPercent: 8,
+        endsAt: '2026-12-20T10:00:00.000Z',
+        soldPercent: 65,
+      },
+    });
+    expect(card({ soldCount: 100 })?.flashSale).toBeNull();
+    expect(card({ salePrice: 18000 })?.flashSale).toBeNull();
   });
 
   it('no default variant → no card; no image → imageUrl null', () => {
@@ -359,7 +382,7 @@ describe('endpoints', () => {
   it('GET /api/v1/home/just-for-you pages with meta', async () => {
     const res = await request(app).get('/api/v1/home/just-for-you?page=2');
     expect(res.status).toBe(200);
-    expect(vi.mocked(justForYouPage).mock.calls[0]?.slice(1)).toEqual([2, 8]);
+    expect(vi.mocked(justForYouPage).mock.calls[0]?.slice(1, 3)).toEqual([2, 8]);
     expect(res.body.meta).toEqual({ page: 2, limit: 8, total: 10, totalPages: 2 });
     expect(res.body.data.map((p: { id: number }) => p.id)).toEqual([9, 10]);
   });

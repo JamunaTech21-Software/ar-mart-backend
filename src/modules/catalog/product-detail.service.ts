@@ -4,8 +4,9 @@ import { discountPercent, toTaka } from '../../lib/money.js';
 import { publicUrlFor } from '../uploads/storage.service.js';
 import { categoryDetail, loadCategoryTree } from './categories.service.js';
 import type { ProductDetail } from './product-detail.schemas.js';
+import { flashSalePrice } from './flash-sale.js';
 import {
-  PRODUCT_SUMMARY_SELECT,
+  productSummarySelect,
   type ProductSummary,
   SHOWABLE_PRODUCT,
   stockStatus,
@@ -113,14 +114,7 @@ export async function getProductDetail(db: Db, slug: string, now: Date): Promise
         compareAtPrice: v.compareAtPrice === null ? null : toTaka(v.compareAtPrice),
         discountPercent: discountPercent(v.price, v.compareAtPrice),
         stockStatus: stockStatus(v.stock, v.lowStockThreshold),
-        flashSale: s
-          ? {
-              salePrice: toTaka(s.salePrice),
-              discountPercent: discountPercent(s.salePrice, v.price),
-              endsAt: s.flashSale.endsAt.toISOString(),
-              soldPercent: Math.min(100, Math.round((s.soldCount / s.quantityLimit) * 100)),
-            }
-          : null,
+        flashSale: flashSalePrice(v.price, s ? [s] : []),
       };
     }),
     rating: {
@@ -130,7 +124,13 @@ export async function getProductDetail(db: Db, slug: string, now: Date): Promise
     },
     soldCount: p.soldCount,
     seo: { metaTitle: p.metaTitle, metaDescription: p.metaDescription },
-    related: await relatedProducts(db, p.id, p.categoryId, tree.bySlug.get(crumbs[0]?.slug ?? '')),
+    related: await relatedProducts(
+      db,
+      p.id,
+      p.categoryId,
+      tree.bySlug.get(crumbs[0]?.slug ?? ''),
+      now,
+    ),
     updatedAt: p.updatedAt.toISOString(),
   };
 }
@@ -144,6 +144,7 @@ async function relatedProducts(
   productId: number,
   categoryId: number,
   topLevel: Parameters<typeof subtreeIds>[0] | undefined,
+  now: Date,
 ): Promise<ProductSummary[]> {
   const find = (categoryIds: number[] | null, exclude: number[], take: number) =>
     db.product.findMany({
@@ -152,7 +153,7 @@ async function relatedProducts(
         ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
         id: { notIn: exclude },
       },
-      select: PRODUCT_SUMMARY_SELECT,
+      select: productSummarySelect(now),
       orderBy: [{ soldCount: 'desc' }, { id: 'asc' }],
       take,
     });

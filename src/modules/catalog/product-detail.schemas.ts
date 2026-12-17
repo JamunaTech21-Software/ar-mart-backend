@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { CategoryCrumbSchema } from './categories.schemas.js';
+import { FlashSalePriceSchema } from './flash-sale.js';
 import { ProductSummarySchema, STOCK_STATUSES } from './product-summary.js';
 
 export const ProductSlugParamsSchema = z.object({
@@ -25,22 +26,7 @@ export const VariantDetailSchema = z
       .meta({ description: 'Taka, struck through', example: 210 }),
     discountPercent: z.number().int().nullable().meta({ description: '"14% off"', example: 14 }),
     stockStatus: z.enum(STOCK_STATUSES),
-    flashSale: z
-      .object({
-        salePrice: z.number().meta({ description: 'Taka', example: 165 }),
-        discountPercent: z
-          .number()
-          .int()
-          .nullable()
-          .meta({ description: 'Against `price`', example: 8 }),
-        endsAt: z.iso.datetime(),
-        soldPercent: z.number().int().meta({ example: 65 }),
-      })
-      .nullable()
-      .meta({
-        description:
-          'Set while this variant is in a running flash sale (the price on the home page flash sale)',
-      }),
+    flashSale: FlashSalePriceSchema,
   })
   .meta({
     id: 'VariantDetail',

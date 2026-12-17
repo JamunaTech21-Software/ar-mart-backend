@@ -6,7 +6,7 @@ import { parseRequest } from '../../lib/http/validate.js';
 import { prisma } from '../../lib/prisma.js';
 import { optionalCustomer } from '../auth/auth.middleware.js';
 import {
-  PRODUCT_SUMMARY_SELECT,
+  productSummarySelect,
   type ProductSummary,
   toProductSummary,
 } from '../catalog/product-summary.js';
@@ -71,7 +71,7 @@ cartRouter.get('/cart/suggestions', async (req, res) => {
   const ids = await suggestionIds(prisma, req, 8);
   const rows = await prisma.product.findMany({
     where: { id: { in: ids } },
-    select: PRODUCT_SUMMARY_SELECT,
+    select: productSummarySelect(new Date()),
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   sendOk(

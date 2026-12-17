@@ -26,7 +26,8 @@ registry.registerPath({
     '(category optional). Filters combine with AND; list values are comma-separated. Prices are in Taka. ' +
     '`meta.facets` has the filter options with counts and the price slider limits. When a weight, price, stock ' +
     'or offer filter rules out a product’s default variant, the card shows the first variant that matches ' +
-    '(e.g. `weight=1000` → the 1 kg pack and its price).',
+    '(e.g. `weight=1000` → the 1 kg pack and its price). During a flash sale `variant.flashSale.salePrice` is ' +
+    'the price charged, and the price filter, offer filter and price sorting use it.',
   request: { query: ProductListQuerySchema },
   responses: {
     200: {
