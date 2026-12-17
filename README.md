@@ -79,6 +79,16 @@ docker compose start                       # start again
 docker compose down                        # stop and remove containers (data is kept)
 ```
 
+### Card payments
+
+Optional: without Stripe keys everything else works and Card is shown as "coming soon". To try it (test mode, no real money):
+
+1. Put `STRIPE_SECRET_KEY` (`sk_test_…`) and `STRIPE_PUBLISHABLE_KEY` (`pk_test_…`) from <https://dashboard.stripe.com/test/apikeys> in `.env`.
+2. Install the [Stripe CLI](https://docs.stripe.com/stripe-cli), then keep this running: `stripe listen --forward-to localhost:4100/api/v1/payments/stripe/webhook`
+3. Put the `whsec_…` it prints in `STRIPE_WEBHOOK_SECRET`, then `docker compose up -d`.
+
+Test cards (any future date, any CVC): `4242 4242 4242 4242` works, `4000 0000 0000 9995` is declined, `4000 0025 0000 3155` asks for 3-D Secure.
+
 ### Reset the database
 
 | I want to…                                                     | Command                                                                           |
@@ -226,8 +236,9 @@ Empty values (`KEY=`) count as not set.
 | `API_DOCS`                                                                 |          | `true`                                         | Serve Swagger UI at `/api/docs`                                                               |
 | `UPLOAD_DIR`                                                               |          | `uploads`                                      | Where uploaded images are written                                                             |
 | `MAX_UPLOAD_MB`                                                            |          | `10`                                           | Maximum size per image                                                                        |
-| `STRIPE_SECRET_KEY`                                                        |          |                                                | `sk_test_…` (needed from Phase 3)                                                             |
-| `STRIPE_WEBHOOK_SECRET`                                                    |          |                                                | `whsec_…` (needed from Phase 3)                                                               |
+| `STRIPE_SECRET_KEY`                                                        |          |                                                | `sk_test_…`. Card payments need all three Stripe values; without them Card is off             |
+| `STRIPE_PUBLISHABLE_KEY`                                                   |          |                                                | `pk_test_…`, sent to the storefront                                                           |
+| `STRIPE_WEBHOOK_SECRET`                                                    |          |                                                | `whsec_…`, see [Card payments](#card-payments)                                                |
 | `SMS_PROVIDER`                                                             |          | `mock`                                         | `mock` prints OTP codes to the log (development)                                              |
 | **Docker Compose only**                                                    |          |                                                |                                                                                               |
 | `API_PORT`                                                                 |          | `4100`                                         | Host port for the API                                                                         |

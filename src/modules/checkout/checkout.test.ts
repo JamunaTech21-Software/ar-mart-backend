@@ -20,6 +20,8 @@ vi.mock('./checkout.repository.js', async (orig) => ({
   ...(await orig<typeof CheckoutRepository>()),
   checkoutRepository: (await import('../../test/fake-checkout-repo.js')).fakeCheckoutRepo,
 }));
+// Card payments have their own tests (payments.test.ts): here Stripe is not set up.
+vi.mock('../payments/card-gateway.js', () => ({ cardGateway: () => null }));
 // Zone by thana: 1003 Dhanmondi → Inside Dhaka ৳60, 1 Savar → Dhaka suburbs ৳100.
 const INSIDE = {
   id: 1,
@@ -116,7 +118,7 @@ beforeEach(() => {
 });
 
 describe('options and quote', () => {
-  it('zones, payment methods (only COD can be taken in 3B), amounts', async () => {
+  it('zones, payment methods (only COD without Stripe keys), amounts', async () => {
     const res = await request(app).get('/api/v1/checkout/options');
     expect(
       res.body.data.zones.map((z: { nameEn: string; charge: number }) => [z.nameEn, z.charge]),

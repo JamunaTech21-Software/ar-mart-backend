@@ -5,6 +5,7 @@ import { ADDRESS_LABELS } from '../account/account.schemas.js';
 import { Email, Name } from '../auth/auth.schemas.js';
 import { CartSchema } from '../cart/cart.schemas.js';
 import { PlaceSchema, ThanaSchema } from '../locations/locations.schemas.js';
+import { PaymentSchema } from '../payments/payments.schemas.js';
 
 export const PAYMENT_METHODS = ['COD', 'CARD', 'BKASH', 'NAGAD'] as const;
 export const ORDER_STATUSES = [
@@ -102,6 +103,10 @@ export const CheckoutOptionsSchema = z
     ),
     freeDeliveryOver: z.number().nullable().meta({ description: 'Taka', example: 1000 }),
     minimumOrder: z.number().meta({ description: 'Taka', example: 200 }),
+    stripePublishableKey: z.string().nullable().meta({
+      description: 'For loadStripe(), to show the card form; null when Card is not available',
+      example: 'pk_test_51ABCDEF',
+    }),
   })
   .meta({ id: 'CheckoutOptions' });
 
@@ -164,7 +169,16 @@ export const PlacedOrderSchema = z
     order: OrderSchema,
     confirmationToken: z.string().meta({
       description:
-        'Lets this browser open the confirmation page (Phase 4): keep it with the order number',
+        'Lets this browser open the confirmation page (Phase 4) and pay again: keep it with the order number',
+    }),
+    payment: PaymentSchema.nullable().meta({
+      description:
+        'Card orders that still need paying. null for COD, when already paid, or when the card payment could not be started (order.status AWAITING_PAYMENT: offer "Try again")',
     }),
   })
   .meta({ id: 'PlacedOrder' });
+
+export const PayOrderSchema = PlacedOrderSchema.omit({ confirmationToken: true }).meta({
+  id: 'OrderPayment',
+  description: 'payment: null → nothing left to pay (order.paymentStatus is PAID)',
+});

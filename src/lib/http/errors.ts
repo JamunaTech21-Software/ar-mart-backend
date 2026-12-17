@@ -31,6 +31,7 @@ export const ErrorCode = {
   PRICE_CHANGED: 'PRICE_CHANGED',
   MINIMUM_ORDER_NOT_MET: 'MINIMUM_ORDER_NOT_MET',
   PAYMENT_METHOD_UNAVAILABLE: 'PAYMENT_METHOD_UNAVAILABLE',
+  PAYMENT_EXPIRED: 'PAYMENT_EXPIRED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

@@ -68,6 +68,10 @@ const schema = z
       .string()
       .regex(/^sk_(test|live)_/, 'must start with sk_test_ or sk_live_')
       .optional(),
+    STRIPE_PUBLISHABLE_KEY: z
+      .string()
+      .regex(/^pk_(test|live)_/, 'must start with pk_test_ or pk_live_')
+      .optional(),
     STRIPE_WEBHOOK_SECRET: z
       .string()
       .regex(/^whsec_/, 'must start with whsec_')
@@ -127,6 +131,14 @@ const schema = z
     INTERNAL_API_KEY: secret.optional(),
   })
   .superRefine((env, ctx) => {
+    const [secretKey, publishableKey] = [env.STRIPE_SECRET_KEY, env.STRIPE_PUBLISHABLE_KEY];
+    if (secretKey && publishableKey && secretKey.slice(3, 7) !== publishableKey.slice(3, 7)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STRIPE_PUBLISHABLE_KEY'],
+        message: 'and STRIPE_SECRET_KEY must both be test keys or both be live keys',
+      });
+    }
     if (env.NODE_ENV !== 'production') return;
     for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const) {
       if (EXAMPLE_SECRETS.has(env[key])) {
@@ -182,10 +194,15 @@ function build(env: z.infer<typeof schema>) {
       dir: path.resolve(env.UPLOAD_DIR),
       maxBytes: Math.floor(env.MAX_UPLOAD_MB * 1024 * 1024),
     },
-    stripe: {
-      secretKey: env.STRIPE_SECRET_KEY ?? null,
-      webhookSecret: env.STRIPE_WEBHOOK_SECRET ?? null,
-    },
+    /** Card payments need all three keys; null = Card is switched off. */
+    stripe:
+      env.STRIPE_SECRET_KEY && env.STRIPE_PUBLISHABLE_KEY && env.STRIPE_WEBHOOK_SECRET
+        ? {
+            secretKey: env.STRIPE_SECRET_KEY,
+            publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+            webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+          }
+        : null,
     sms: { provider: env.SMS_PROVIDER },
     /** Mock SMS / email are allowed (always outside production). */
     mockMessagesAllowed: env.NODE_ENV !== 'production' || env.ALLOW_MOCK_MESSAGES_IN_PRODUCTION,
