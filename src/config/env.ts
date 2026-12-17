@@ -95,6 +95,13 @@ const schema = z
       .default('false')
       .transform((value) => value === 'true'),
 
+    // Test tool: POST /dev/orders/:orderNo/status, until the admin can do it (Phase 7). Anyone who can
+    // reach the API can use it, so it is off by default and refused in production.
+    DEV_ORDER_STATUS: z
+      .enum(['true', 'false'], { error: 'must be true or false' })
+      .default('false')
+      .transform((value) => value === 'true'),
+
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
@@ -158,6 +165,13 @@ const schema = z
           'mock only writes codes to the log; choose a real provider (or set ALLOW_MOCK_MESSAGES_IN_PRODUCTION=true for a demo)',
       });
     }
+    if (env.DEV_ORDER_STATUS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DEV_ORDER_STATUS'],
+        message: 'is a test tool that lets anyone change orders; remove it in production',
+      });
+    }
     if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
       ctx.addIssue({
         code: 'custom',
@@ -218,6 +232,7 @@ function build(env: z.infer<typeof schema>) {
       secure: env.NODE_ENV === 'production' || env.CROSS_SITE_COOKIES,
       sameSite: env.CROSS_SITE_COOKIES ? ('none' as const) : ('lax' as const),
     },
+    devOrderStatus: env.DEV_ORDER_STATUS,
     logLevel: env.LOG_LEVEL,
     trustProxy: env.TRUST_PROXY,
     rateLimit: {

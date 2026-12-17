@@ -13,7 +13,7 @@ export function limit(
   max: number,
   windowMs: number,
   key?: (req: Request) => string,
-  opts: { onlySuccessful?: boolean } = {},
+  opts: { onlySuccessful?: boolean; onlyFailed?: boolean } = {},
 ): RequestHandler {
   return rateLimit({
     windowMs,
@@ -23,6 +23,8 @@ export function limit(
     ...(key ? { keyGenerator: key } : {}),
     // Count only requests that succeeded (e.g. orders placed, not rejected attempts).
     ...(opts.onlySuccessful ? { skipFailedRequests: true } : {}),
+    // Count only failed requests (guessing), so normal use is never limited.
+    ...(opts.onlyFailed ? { skipSuccessfulRequests: true } : {}),
     handler: (_req, _res, next) => {
       next(tooManyRequests('Too many attempts. Please wait a few minutes and try again'));
     },

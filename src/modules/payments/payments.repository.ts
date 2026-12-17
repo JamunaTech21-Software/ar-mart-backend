@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
+import { giveBack } from '../orders/give-back.js';
 
 /**
  * Database work for card payments, kept apart so tests can replace it.
@@ -175,32 +176,7 @@ export const paymentsRepository = {
           select: { id: true },
         });
         if (other) throw new UnknownIntent();
-        const items = await tx.orderItem.findMany({
-          where: { orderId },
-          orderBy: { variantId: 'asc' }, // same lock order as placing orders
-          select: { variantId: true, stockTaken: true, flashSaleItemId: true, quantity: true },
-        });
-        for (const i of items) {
-          if (i.variantId !== null && i.stockTaken > 0) {
-            await tx.productVariant.updateMany({
-              where: { id: i.variantId },
-              data: { stock: { increment: i.stockTaken } },
-            });
-          }
-          if (i.flashSaleItemId !== null) {
-            await tx.$executeRaw`UPDATE flash_sale_items
-              SET soldCount = GREATEST(CAST(soldCount AS SIGNED) - ${i.quantity}, 0) WHERE id = ${i.flashSaleItemId}`;
-          }
-        }
-        const use = await tx.couponRedemption.findUnique({
-          where: { orderId },
-          select: { id: true, couponId: true },
-        });
-        if (use) {
-          await tx.couponRedemption.delete({ where: { id: use.id } });
-          await tx.$executeRaw`UPDATE coupons
-            SET usedCount = GREATEST(CAST(usedCount AS SIGNED) - 1, 0) WHERE id = ${use.couponId}`;
-        }
+        await giveBack(tx, orderId);
         await tx.orderStatusHistory.create({
           data: { orderId, status: 'CANCELLED', note: 'Cancelled: not paid in time' },
         });

@@ -15,6 +15,7 @@ import '../modules/seo/seo.docs.js';
 import '../modules/auth/auth.docs.js';
 import '../modules/cart/cart.docs.js';
 import '../modules/checkout/checkout.docs.js';
+import '../modules/orders/orders.docs.js';
 import '../modules/account/account.docs.js';
 import '../modules/locations/locations.docs.js';
 import '../modules/reviews/reviews.docs.js';
@@ -46,6 +47,7 @@ export function openApiDocument() {
       { name: 'Locations', description: 'Bangladesh divisions, districts and thanas' },
       { name: 'Cart', description: 'The shopping cart (guests and customers)' },
       { name: 'Checkout', description: 'Delivery options, price for an address, placing orders' },
+      { name: 'Orders', description: 'After checkout: confirmation and tracking' },
       { name: 'Wishlist', description: "The signed-in customer's saved products" },
       { name: 'Uploads', description: 'Image uploads (admin)' },
     ],

@@ -4,6 +4,7 @@ import {
   OrderConflict,
   type OrderRow,
 } from '../modules/checkout/checkout.repository.js';
+import type { OrdersRepository } from '../modules/orders/orders.repository.js';
 import { cartState } from './fake-cart-repo.js';
 
 /**
@@ -46,6 +47,9 @@ function toRow(id: number, o: NewOrder): OrderRow {
     zoneNameEn: o.zone.nameEn,
     zoneEtaBn: o.zone.etaBn,
     zoneEtaEn: o.zone.etaEn,
+    etaDays: o.zone.etaDays,
+    courierName: null,
+    trackingCode: null,
     subtotal: o.subtotal,
     discount: o.discount,
     deliveryCharge: o.deliveryCharge,
@@ -53,6 +57,7 @@ function toRow(id: number, o: NewOrder): OrderRow {
     couponCode: o.coupon?.code ?? null,
     note: o.note,
     confirmationTokenHash: o.confirmationTokenHash,
+    history: [{ status: o.status, createdAt: new Date() }],
     items: o.lines.map((l) => ({
       productId: l.productId,
       variantId: l.variantId,
@@ -91,5 +96,19 @@ export const fakeCheckoutRepo: CheckoutRepository = {
     const cart = cartState.carts.find((c) => c.id === o.cartId);
     if (cart) cart.couponId = null;
     return Promise.resolve(row);
+  },
+};
+
+/** Same rules as the real orders.repository (its SQL is checked against MySQL, not here). */
+export const fakeOrdersRepo: OrdersRepository = {
+  changeStatus: (_db, c) => {
+    const row = checkoutState.orders.find((o) => o.row.id === c.orderId)?.row;
+    if (row?.status !== c.from) return Promise.resolve(false);
+    row.status = c.to;
+    if (c.paymentStatus !== undefined) row.paymentStatus = c.paymentStatus;
+    if (c.courierName !== undefined) row.courierName = c.courierName;
+    if (c.trackingCode !== undefined) row.trackingCode = c.trackingCode;
+    row.history.push({ status: c.to, createdAt: new Date() });
+    return Promise.resolve(true);
   },
 };

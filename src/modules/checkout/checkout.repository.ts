@@ -36,7 +36,14 @@ export interface NewOrder {
   districtId: number;
   thanaId: number;
   addressLine: string;
-  zone: { id: number; nameBn: string; nameEn: string; etaBn: string; etaEn: string };
+  zone: {
+    id: number;
+    nameBn: string;
+    nameEn: string;
+    etaBn: string;
+    etaEn: string;
+    etaDays: number;
+  };
   subtotal: number;
   discount: number;
   deliveryCharge: number;
@@ -83,6 +90,9 @@ const ORDER_SELECT = {
   zoneNameEn: true,
   zoneEtaBn: true,
   zoneEtaEn: true,
+  etaDays: true,
+  courierName: true,
+  trackingCode: true,
   subtotal: true,
   discount: true,
   deliveryCharge: true,
@@ -90,6 +100,11 @@ const ORDER_SELECT = {
   couponCode: true,
   note: true,
   confirmationTokenHash: true,
+  history: {
+    where: { isInternal: false },
+    orderBy: { id: 'asc' },
+    select: { status: true, createdAt: true },
+  },
   items: {
     orderBy: { id: 'asc' },
     select: {
@@ -185,6 +200,7 @@ export const checkoutRepository = {
             zoneNameEn: o.zone.nameEn,
             zoneEtaBn: o.zone.etaBn,
             zoneEtaEn: o.zone.etaEn,
+            etaDays: o.zone.etaDays,
             subtotal: o.subtotal,
             discount: o.discount,
             deliveryCharge: o.deliveryCharge,

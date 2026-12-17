@@ -617,6 +617,8 @@ model DeliveryZone {
   /// Delivery time text, e.g. "২৪ ঘণ্টায়" / "24 hours".
   etaBn     String             @db.VarChar(60)
   etaEn     String             @db.VarChar(60)
+  /// Upper end of the delivery time in days, for the expected delivery date (PDF 06, 07).
+  etaDays   Int                @default(3)
   /// The zone for every place not listed in any zone's areas (exactly one).
   isDefault Boolean            @default(false)
   isActive  Boolean            @default(true)
@@ -798,6 +800,7 @@ model Order {
   zoneNameEn            String               @db.VarChar(80)
   zoneEtaBn             String               @db.VarChar(60)
   zoneEtaEn             String               @db.VarChar(60)
+  etaDays               Int                  @default(3)
   /// Money in poisha. total = subtotal − discount + deliveryCharge.
   subtotal              Int
   discount              Int                  @default(0)
@@ -817,6 +820,9 @@ model Order {
   /// Card orders: cancelled if not paid by then (Phase 3C).
   paymentDueAt          DateTime?
   ip                    String?              @db.VarChar(45)
+  /// Set when the parcel goes to the courier (PDF 07: "Delivery partner · CN-88213").
+  courierName           String?              @db.VarChar(80)
+  trackingCode          String?              @db.VarChar(60)
   items                 OrderItem[]
   history               OrderStatusHistory[]
   payments              Payment[]
