@@ -65,6 +65,8 @@ export class OrderConflict extends Error {
 const ORDER_SELECT = {
   id: true,
   orderNo: true,
+  checkoutId: true,
+  paymentDueAt: true,
   customerId: true,
   status: true,
   paymentStatus: true,
@@ -119,6 +121,9 @@ export const checkoutRepository = {
   findByCheckoutId: (db: Db, checkoutId: string): Promise<OrderRow | null> =>
     db.order.findUnique({ where: { checkoutId }, select: ORDER_SELECT }),
 
+  findByOrderNo: (db: Db, orderNo: string): Promise<OrderRow | null> =>
+    db.order.findUnique({ where: { orderNo }, select: ORDER_SELECT }),
+
   /**
    * One transaction: take stock (conditional, so the last unit can't be sold twice), count flash-sale
    * units, use the coupon (usage limit and one use per phone), write the order with its items and
@@ -128,9 +133,22 @@ export const checkoutRepository = {
   placeOrder: async (db: Db, o: NewOrder): Promise<OrderRow | null> => {
     try {
       return await db.$transaction(async (tx) => {
-        for (const l of o.lines) {
+        // Always in the same order, so two orders with the same products can't block each other.
+        const lines = [...o.lines].sort((a, b) => a.variantId - b.variantId);
+        const taken = new Map<NewOrderLine, number>();
+        for (const l of lines) {
           if (l.isPreorder) {
-            await tx.$executeRaw`UPDATE product_variants SET stock = GREATEST(stock - ${l.quantity}, 0) WHERE id = ${l.variantId}`;
+            const [row] = await tx.$queryRaw<
+              { stock: number }[]
+            >`SELECT stock FROM product_variants WHERE id = ${l.variantId} FOR UPDATE`;
+            const take = Math.min(Math.max(row?.stock ?? 0, 0), l.quantity);
+            if (take > 0) {
+              await tx.productVariant.updateMany({
+                where: { id: l.variantId },
+                data: { stock: { decrement: take } },
+              });
+            }
+            taken.set(l, take);
           } else {
             const took = await tx.productVariant.updateMany({
               where: { id: l.variantId, stock: { gte: l.quantity } },
@@ -194,6 +212,7 @@ export const checkoutRepository = {
                 quantity: l.quantity,
                 lineTotal: l.unitPrice * l.quantity,
                 isPreorder: l.isPreorder,
+                stockTaken: taken.get(l) ?? l.quantity,
               })),
             },
             history: { create: { status: o.status, note: 'Order placed' } },

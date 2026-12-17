@@ -28,6 +28,8 @@ function toRow(id: number, o: NewOrder): OrderRow {
   return {
     id,
     orderNo: `AR-${String(10000 + id)}`,
+    checkoutId: o.checkoutId,
+    paymentDueAt: o.paymentDueAt,
     customerId: o.customerId,
     status: o.status,
     paymentStatus: 'UNPAID',
@@ -74,6 +76,8 @@ export const fakeCheckoutRepo: CheckoutRepository = {
     Promise.resolve(
       checkoutState.orders.find((o) => o.input.checkoutId === checkoutId)?.row ?? null,
     ),
+  findByOrderNo: (_db, orderNo) =>
+    Promise.resolve(checkoutState.orders.find((o) => o.row.orderNo === orderNo)?.row ?? null),
   placeOrder: (_db, o) => {
     if (checkoutState.failNext) {
       const reason = checkoutState.failNext;

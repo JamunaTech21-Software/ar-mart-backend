@@ -7,8 +7,9 @@ import { parseRequest } from '../../lib/http/validate.js';
 import { normalizePhone } from '../../lib/phone.js';
 import { prisma } from '../../lib/prisma.js';
 import { optionalCustomer } from '../auth/auth.middleware.js';
+import { OrderNoParams, PayOrderBody } from '../payments/payments.schemas.js';
 import { CheckoutBody, QuoteQuerySchema } from './checkout.schemas.js';
-import { checkoutOptions, checkoutQuote, placeOrder } from './checkout.service.js';
+import { checkoutOptions, checkoutQuote, payOrder, placeOrder } from './checkout.service.js';
 
 /** Checkout (P3-BE-05, 06, 08): guests and customers. */
 export const checkoutRouter = Router();
@@ -41,7 +42,14 @@ checkoutRouter.get('/checkout/quote', async (req, res) => {
 checkoutRouter.post('/checkout', perIp, perPhone, async (req, res) => {
   const { body } = parseRequest(req, { body: CheckoutBody });
   const placed = await placeOrder(prisma, req, body);
-  const data = { order: placed.order, confirmationToken: placed.confirmationToken };
-  if (placed.created) sendCreated(res, data);
+  const { created, ...data } = placed;
+  if (created) sendCreated(res, data);
   else sendOk(res, data);
+});
+
+/** POST /orders/:orderNo/payment — card orders: pay again, or check that the payment arrived. */
+checkoutRouter.post('/orders/:orderNo/payment', limit(60, 15 * MIN), async (req, res) => {
+  const { params, body } = parseRequest(req, { params: OrderNoParams, body: PayOrderBody });
+  res.set('Cache-Control', 'private, no-store');
+  sendOk(res, await payOrder(prisma, params.orderNo, body.confirmationToken));
 });

@@ -8,7 +8,10 @@ const app = createApp();
 const stopScheduler = startScheduler();
 
 const server = app.listen(config.port, () => {
-  logger.info({ env: config.env, port: config.port }, 'AR Mart API listening');
+  logger.info(
+    { env: config.env, port: config.port, cardPayments: config.stripe !== null },
+    'AR Mart API listening',
+  );
 });
 
 function shutdown(signal: string): void {

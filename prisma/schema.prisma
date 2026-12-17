@@ -854,8 +854,10 @@ model OrderItem {
   compareAtPrice  Int?
   quantity        Int
   lineTotal       Int
-  /// Ordered while out of stock (allowPreorder): stock was not reduced for it.
+  /// Ordered beyond the stock (allowPreorder): only what was there was taken (see stockTaken).
   isPreorder      Boolean         @default(false)
+  /// Units actually taken from stock for this line; given back if the order is cancelled.
+  stockTaken      Int             @default(0)
 
   @@index([orderId])
   @@index([productId])

@@ -2,7 +2,7 @@ import type { Request } from 'express';
 
 import { config } from '../../config/env.js';
 import type { PaymentMethod, PrismaClient } from '../../generated/prisma/client.js';
-import { AppError, conflict, ErrorCode, notFound } from '../../lib/http/errors.js';
+import { AppError, badRequest, conflict, ErrorCode, notFound } from '../../lib/http/errors.js';
 import { logger } from '../../lib/logger.js';
 import { toTaka } from '../../lib/money.js';
 import { keyedHash } from '../../lib/secure-token.js';
@@ -11,6 +11,9 @@ import { cartRepository } from '../cart/cart.repository.js';
 import { computeCart, findCart } from '../cart/cart.service.js';
 import { loadLocations, type Locations } from '../locations/locations.service.js';
 import { sendSms } from '../messaging/sms.service.js';
+import { cardGateway } from '../payments/card-gateway.js';
+import type { PaymentDto } from '../payments/payments.schemas.js';
+import { MIN_CARD_TOTAL, paymentExpired, startPayment } from '../payments/payments.service.js';
 import { publicUrlFor } from '../uploads/storage.service.js';
 import {
   checkoutRepository as repo,
@@ -23,8 +26,9 @@ import { zoneForThana } from './zones.service.js';
 
 type Db = PrismaClient;
 
-/** Payment methods this build can take. Card comes in Phase 3C; bKash and Nagad later. */
-export const IMPLEMENTED_METHODS: ReadonlySet<PaymentMethod> = new Set(['COD']);
+/** Methods this server can take: Card needs the Stripe keys; bKash and Nagad come later. */
+const canTake = (method: PaymentMethod) =>
+  method === 'COD' || (method === 'CARD' && cardGateway() !== null);
 
 const zoneDto = (z: {
   id: number;
@@ -64,10 +68,13 @@ export async function checkoutOptions(db: Db) {
       nameEn: m.nameEn,
       descriptionBn: m.descriptionBn,
       descriptionEn: m.descriptionEn,
-      available: m.isEnabled && IMPLEMENTED_METHODS.has(m.method),
+      available: m.isEnabled && canTake(m.method),
     })),
     freeDeliveryOver: settings?.freeDeliveryOver == null ? null : toTaka(settings.freeDeliveryOver),
     minimumOrder: toTaka(settings?.minimumOrder ?? 0),
+    stripePublishableKey: methods.some((m) => m.method === 'CARD' && m.isEnabled)
+      ? (cardGateway()?.publishableKey ?? null)
+      : null,
   };
 }
 
@@ -136,13 +143,67 @@ const fail = (status: number, code: ErrorCode, message: string, details?: unknow
 export interface PlacedOrder {
   order: OrderDto;
   confirmationToken: string;
+  payment: PaymentDto | null;
   created: boolean;
 }
 
+/**
+ * The order and, for a card order that still needs paying, its payment. The order is already
+ * placed here, so a problem at Stripe is not an error: payment is null and the page offers "Try again".
+ */
+async function placed(
+  db: Db,
+  loc: Locations,
+  row: OrderRow,
+  checkoutId: string,
+  created: boolean,
+): Promise<PlacedOrder> {
+  let order = row;
+  let payment: PaymentDto | null = null;
+  if (row.status === 'AWAITING_PAYMENT') {
+    try {
+      payment = await startPayment(db, row);
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+    }
+    if (!payment) order = (await repo.findByCheckoutId(db, checkoutId)) ?? row;
+  }
+  return {
+    order: toOrderDto(loc, order),
+    confirmationToken: tokenFor(checkoutId),
+    payment,
+    created,
+  };
+}
+
+/**
+ * POST /orders/:orderNo/payment: pay (again) for a card order. Also tells the page whether the
+ * payment went through, without waiting for the webhook.
+ */
+export async function payOrder(db: Db, orderNo: string, confirmationToken: string) {
+  const loc = await loadLocations(db);
+  const row = await repo.findByOrderNo(db, orderNo);
+  if (row?.confirmationTokenHash !== hashConfirmationToken(confirmationToken)) {
+    throw notFound('Order not found');
+  }
+  if (row.paymentMethod !== 'CARD') throw badRequest('This order is not paid by card');
+  if (row.status === 'CANCELLED') throw paymentExpired();
+  if (row.status !== 'AWAITING_PAYMENT') return { order: toOrderDto(loc, row), payment: null };
+  const payment = await startPayment(db, row);
+  const order = payment ? row : ((await repo.findByOrderNo(db, orderNo)) ?? row);
+  return { order: toOrderDto(loc, order), payment };
+}
+
 /** An order that already exists for this checkoutId — only for the same visitor. */
-function repeat(loc: Locations, req: Request, o: OrderRow, checkoutId: string): PlacedOrder {
+function repeat(
+  db: Db,
+  loc: Locations,
+  req: Request,
+  o: OrderRow,
+  checkoutId: string,
+): Promise<PlacedOrder> {
   if (o.customerId !== (req.customerId ?? null)) throw conflict('This checkout was already used');
-  return { order: toOrderDto(loc, o), confirmationToken: tokenFor(checkoutId), created: false };
+  return placed(db, loc, o, checkoutId, false);
 }
 
 /**
@@ -152,7 +213,7 @@ function repeat(loc: Locations, req: Request, o: OrderRow, checkoutId: string): 
 export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Promise<PlacedOrder> {
   const loc = await loadLocations(db);
   const existing = await repo.findByCheckoutId(db, input.checkoutId);
-  if (existing) return repeat(loc, req, existing, input.checkoutId);
+  if (existing) return repeat(db, loc, req, existing, input.checkoutId);
 
   // Where to: a saved address (signed-in customers) or a new one.
   let place: { divisionId: number; districtId: number; thanaId: number; addressLine: string };
@@ -174,7 +235,7 @@ export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Pr
   const method = await db.paymentMethodSetting.findUnique({
     where: { method: input.paymentMethod },
   });
-  if (!method?.isEnabled || !IMPLEMENTED_METHODS.has(input.paymentMethod)) {
+  if (!method?.isEnabled || !canTake(input.paymentMethod)) {
     throw fail(
       400,
       ErrorCode.PAYMENT_METHOD_UNAVAILABLE,
@@ -219,10 +280,21 @@ export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Pr
     );
   }
 
-  const token = tokenFor(input.checkoutId);
+  const byCard = input.paymentMethod === 'CARD';
+  if (byCard && c.summary.total < MIN_CARD_TOTAL) {
+    throw fail(
+      400,
+      ErrorCode.PAYMENT_METHOD_UNAVAILABLE,
+      `Card payment starts at ৳${String(toTaka(MIN_CARD_TOTAL))}. Please choose cash on delivery`,
+    );
+  }
+  const unpaidMinutes = byCard
+    ? ((await db.storeSetting.findUnique({ where: { id: 1 } }))?.unpaidOrderMinutes ?? 30)
+    : 0;
+
   const order: NewOrder = {
     checkoutId: input.checkoutId,
-    confirmationTokenHash: hashConfirmationToken(token),
+    confirmationTokenHash: hashConfirmationToken(tokenFor(input.checkoutId)),
     customerId: req.customerId ?? null,
     name: input.name,
     phone: input.phone,
@@ -244,8 +316,9 @@ export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Pr
     total: c.summary.total,
     coupon: c.coupon && { id: c.coupon.id, code: c.coupon.code },
     paymentMethod: input.paymentMethod,
-    status: 'PENDING', // COD (P3-BE-06): straight to the admin's Pending list, payment Unpaid
-    paymentDueAt: null,
+    // COD (P3-BE-06): straight to the admin's Pending list. Card (P3-BE-07): only once it is paid.
+    status: byCard ? 'AWAITING_PAYMENT' : 'PENDING',
+    paymentDueAt: byCard ? new Date(Date.now() + unpaidMinutes * 60_000) : null,
     note: input.note === undefined || input.note === '' ? null : input.note,
     ip: req.ip ?? null,
     cartId: cart.id,
@@ -299,7 +372,7 @@ export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Pr
     // A double click: the other request placed it.
     const other = await repo.findByCheckoutId(db, input.checkoutId);
     if (!other) throw conflict('Please try again');
-    return repeat(loc, req, other, input.checkoutId);
+    return repeat(db, loc, req, other, input.checkoutId);
   }
 
   if (
@@ -321,17 +394,20 @@ export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Pr
       logger.warn({ err: e, orderNo: row.orderNo }, 'Order placed, but the address was not saved');
     }
   }
-  try {
-    await sendSms(
-      row.phone,
-      `AR Mart: your order ${row.orderNo ?? ''} is placed. Total ৳${String(toTaka(row.total))}. We will call you to confirm.`,
-    );
-  } catch (e) {
-    logger.warn({ err: e, orderNo: row.orderNo }, 'Order SMS not sent');
+  if (!byCard) {
+    // Card orders get their SMS when the payment arrives (payments.service).
+    try {
+      await sendSms(
+        row.phone,
+        `AR Mart: your order ${row.orderNo ?? ''} is placed. Total ৳${String(toTaka(row.total))}. We will call you to confirm.`,
+      );
+    } catch (e) {
+      logger.warn({ err: e, orderNo: row.orderNo }, 'Order SMS not sent');
+    }
   }
   logger.info(
     { orderNo: row.orderNo, total: row.total, method: row.paymentMethod },
     'Order placed',
   );
-  return { order: toOrderDto(loc, row), confirmationToken: token, created: true };
+  return placed(db, loc, row, input.checkoutId, true);
 }
