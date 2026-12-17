@@ -1,10 +1,10 @@
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { type CategoryTree, loadCategoryTree } from '../catalog/categories.service.js';
 import {
-  PRODUCT_SUMMARY_SELECT,
+  productSummarySelect,
   type ProductSummaryRow,
   SHOWABLE_PRODUCT,
-  VARIANT_SELECT,
+  variantSelect,
 } from '../catalog/product-summary.js';
 
 type Db = Pick<
@@ -35,8 +35,8 @@ export function findRunningFlashSale(db: Pick<PrismaClient, 'flashSale'>, now: D
           soldCount: true,
           variant: {
             select: {
-              ...VARIANT_SELECT,
-              product: { select: { ...PRODUCT_SUMMARY_SELECT, status: true } },
+              ...variantSelect(now),
+              product: { select: { ...productSummarySelect(now), status: true } },
             },
           },
         },
@@ -50,12 +50,13 @@ export async function justForYouPage(
   db: Pick<PrismaClient, 'product'>,
   page: number,
   limit: number,
+  now: Date,
 ): Promise<{ rows: ProductSummaryRow[]; total: number }> {
   const where = { ...SHOWABLE_PRODUCT, showOnHomepage: true };
   const [rows, total] = await Promise.all([
     db.product.findMany({
       where,
-      select: PRODUCT_SUMMARY_SELECT,
+      select: productSummarySelect(now),
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
       skip: (page - 1) * limit,
       take: limit,
@@ -65,10 +66,13 @@ export async function justForYouPage(
   return { rows, total };
 }
 
-async function bestSellers(db: Pick<PrismaClient, 'product'>): Promise<ProductSummaryRow[]> {
+async function bestSellers(
+  db: Pick<PrismaClient, 'product'>,
+  now: Date,
+): Promise<ProductSummaryRow[]> {
   const flagged = await db.product.findMany({
     where: { ...SHOWABLE_PRODUCT, isBestSeller: true },
-    select: PRODUCT_SUMMARY_SELECT,
+    select: productSummarySelect(now),
     orderBy: [{ soldCount: 'desc' }, { id: 'asc' }],
     take: LIST_SIZE,
   });
@@ -76,7 +80,7 @@ async function bestSellers(db: Pick<PrismaClient, 'product'>): Promise<ProductSu
   // Nothing flagged yet: fall back to what actually sells most.
   return db.product.findMany({
     where: SHOWABLE_PRODUCT,
-    select: PRODUCT_SUMMARY_SELECT,
+    select: productSummarySelect(now),
     orderBy: [{ soldCount: 'desc' }, { id: 'asc' }],
     take: LIST_SIZE,
   });
@@ -118,16 +122,16 @@ export async function fetchHomeData(db: Db, now: Date): Promise<HomeData> {
         : [],
       on.has('CATEGORIES') ? loadCategoryTree(db) : null,
       on.has('FLASH_SALE') ? findRunningFlashSale(db, now) : null,
-      on.has('BEST_SELLERS') ? bestSellers(db) : [],
+      on.has('BEST_SELLERS') ? bestSellers(db, now) : [],
       on.has('COMBO_OFFERS')
         ? db.product.findMany({
             where: { ...SHOWABLE_PRODUCT, category: { slug: COMBO_CATEGORY_SLUG } },
-            select: PRODUCT_SUMMARY_SELECT,
+            select: productSummarySelect(now),
             orderBy: [{ soldCount: 'desc' }, { id: 'asc' }],
             take: 6,
           })
         : [],
-      on.has('JUST_FOR_YOU') ? justForYouPage(db, 1, 8) : null,
+      on.has('JUST_FOR_YOU') ? justForYouPage(db, 1, 8, now) : null,
       on.has('TESTIMONIALS')
         ? db.testimonial.findMany({
             where: { isActive: true },

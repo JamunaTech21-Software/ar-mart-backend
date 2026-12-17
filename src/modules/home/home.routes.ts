@@ -17,6 +17,6 @@ homeRouter.get('/home', async (_req, res) => {
 /** GET /api/v1/home/just-for-you?page=2 — the "load more" pages of "Just for you". */
 homeRouter.get('/home/just-for-you', async (req, res) => {
   const { query } = parseRequest(req, { query: JustForYouQuerySchema });
-  const { rows, total } = await justForYouPage(prisma, query.page, query.limit);
+  const { rows, total } = await justForYouPage(prisma, query.page, query.limit, new Date());
   sendOk(res, summaries(rows), paginationMeta(query.page, query.limit, total));
 });

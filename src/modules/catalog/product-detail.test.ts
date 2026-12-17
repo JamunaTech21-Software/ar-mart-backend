@@ -135,6 +135,7 @@ const card = (id: number) => ({
     compareAtPrice: null,
     stock: 9,
     lowStockThreshold: 2,
+    flashSaleItems: [],
   },
 });
 

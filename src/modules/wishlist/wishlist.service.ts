@@ -1,7 +1,7 @@
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { conflict, notFound } from '../../lib/http/errors.js';
 import {
-  PRODUCT_SUMMARY_SELECT,
+  productSummarySelect,
   type ProductSummary,
   SHOWABLE_PRODUCT,
   toProductSummary,
@@ -44,7 +44,7 @@ export async function wishlistPage(
   if (pageIds.length === 0) return { cards: [], total: ids.length };
   const rows = await db.product.findMany({
     where: { id: { in: pageIds } },
-    select: PRODUCT_SUMMARY_SELECT,
+    select: productSummarySelect(new Date()),
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   const cards = pageIds.flatMap((id) => {

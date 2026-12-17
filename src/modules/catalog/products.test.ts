@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../app.js';
 import { buildCategoryTree, loadCategoryTree } from './categories.service.js';
+import { atChargedPrice } from './flash-sale.js';
 import type { ProductSummaryRow } from './product-summary.js';
 import type * as Categories from './categories.service.js';
 import type * as Repo from './products.repository.js';
@@ -224,6 +225,25 @@ describe('sorting and search ranking', () => {
   });
 });
 
+describe('flash-sale prices', () => {
+  it('filters and sorting use the price charged now', () => {
+    const base = { id: 1, price: 18000, compareAtPrice: 21000 };
+    const sale = {
+      salePrice: 16500,
+      quantityLimit: 10,
+      soldCount: 9,
+      flashSale: { endsAt: new Date() },
+    };
+    expect(atChargedPrice({ ...base, flashSaleItems: [sale] })).toEqual({
+      id: 1,
+      price: 16500,
+      compareAtPrice: 18000,
+    });
+    expect(atChargedPrice({ ...base, flashSaleItems: [{ ...sale, soldCount: 10 }] })).toEqual(base);
+    expect(atChargedPrice({ ...base, flashSaleItems: [] })).toEqual(base);
+  });
+});
+
 describe('query parsing', () => {
   it('lists from commas or repeated params; flags; defaults', () => {
     const q = ProductListQuerySchema.parse({
@@ -265,6 +285,7 @@ describe('GET /api/v1/products', () => {
     const variants = c.variants.map(({ weightGrams: _w, ...rest }) => ({
       ...rest,
       lowStockThreshold: 20,
+      flashSaleItems: [],
     }));
     return {
       id: c.id,

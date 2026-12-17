@@ -1,6 +1,6 @@
 import { fakeDb } from './fake-auth-db.js';
 
-/** Inserts product rows into the fake db in the shape PRODUCT_SUMMARY_SELECT returns. */
+/** Inserts product rows into the fake db in the shape productSummarySelect returns. */
 export function addFakeProduct(
   id: number,
   o: { slug?: string; published?: boolean; noVariant?: boolean } = {},
@@ -33,6 +33,7 @@ export function addFakeProduct(
             compareAtPrice: 21000,
             stock: 50,
             lowStockThreshold: 10,
+            flashSaleItems: [],
           },
       images: [],
     },

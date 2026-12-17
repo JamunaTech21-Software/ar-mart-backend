@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { discountPercent, toTaka } from '../../lib/money.js';
 import { publicUrlFor } from '../uploads/storage.service.js';
+import { FlashSalePriceSchema, flashSalePrice, runningSaleItems } from './flash-sale.js';
 
 /**
  * ProductSummary: what a product card shows (PDF 27) — used unchanged by the home page, product
@@ -38,6 +39,7 @@ export const ProductSummarySchema = z
           .number()
           .nullable()
           .meta({ description: 'Old price in Taka, shown struck through', example: 210 }),
+        flashSale: FlashSalePriceSchema,
       })
       .meta({ description: 'The variant shown on the card (the default one, or the one on sale)' }),
     discountPercent: z
@@ -66,37 +68,42 @@ export const ProductSummarySchema = z
 
 export type ProductSummary = z.infer<typeof ProductSummarySchema>;
 
-const VARIANT_SELECT = {
-  id: true,
-  sku: true,
-  labelBn: true,
-  labelEn: true,
-  price: true,
-  compareAtPrice: true,
-  stock: true,
-  lowStockThreshold: true,
-} as const satisfies Prisma.ProductVariantSelect;
+export const variantSelect = (now: Date) =>
+  ({
+    id: true,
+    sku: true,
+    labelBn: true,
+    labelEn: true,
+    price: true,
+    compareAtPrice: true,
+    stock: true,
+    lowStockThreshold: true,
+    flashSaleItems: runningSaleItems(now),
+  }) satisfies Prisma.ProductVariantSelect;
 
-/** Prisma select for everything a summary needs (one query, no N+1). */
-export const PRODUCT_SUMMARY_SELECT = {
-  id: true,
-  slug: true,
-  nameBn: true,
-  nameEn: true,
-  allowPreorder: true,
-  isNewArrival: true,
-  isBestSeller: true,
-  isHotDeal: true,
-  isPureNatural: true,
-  ratingAverage: true,
-  reviewCount: true,
-  soldCount: true,
-  defaultVariant: { select: VARIANT_SELECT },
-  images: { select: { path: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], take: 1 },
-} as const satisfies Prisma.ProductSelect;
+/** Prisma select for everything a summary needs; `now` decides which flash sale is running. */
+export const productSummarySelect = (now: Date) =>
+  ({
+    id: true,
+    slug: true,
+    nameBn: true,
+    nameEn: true,
+    allowPreorder: true,
+    isNewArrival: true,
+    isBestSeller: true,
+    isHotDeal: true,
+    isPureNatural: true,
+    ratingAverage: true,
+    reviewCount: true,
+    soldCount: true,
+    defaultVariant: { select: variantSelect(now) },
+    images: { select: { path: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], take: 1 },
+  }) satisfies Prisma.ProductSelect;
 
-export type ProductSummaryRow = Prisma.ProductGetPayload<{ select: typeof PRODUCT_SUMMARY_SELECT }>;
-type VariantRow = Prisma.ProductVariantGetPayload<{ select: typeof VARIANT_SELECT }>;
+export type ProductSummaryRow = Prisma.ProductGetPayload<{
+  select: ReturnType<typeof productSummarySelect>;
+}>;
+type VariantRow = Prisma.ProductVariantGetPayload<{ select: ReturnType<typeof variantSelect> }>;
 
 /** Only published products that have a default variant can be shown on cards. */
 export const SHOWABLE_PRODUCT = {
@@ -124,6 +131,7 @@ export function toProductSummary(
       labelEn: variant.labelEn,
       price: toTaka(variant.price),
       compareAtPrice: variant.compareAtPrice === null ? null : toTaka(variant.compareAtPrice),
+      flashSale: flashSalePrice(variant.price, variant.flashSaleItems),
     },
     discountPercent: discountPercent(variant.price, variant.compareAtPrice),
     stockStatus: stockStatus(variant.stock, variant.lowStockThreshold),
@@ -138,5 +146,3 @@ export function toProductSummary(
     soldCount: row.soldCount,
   };
 }
-
-export { VARIANT_SELECT };
