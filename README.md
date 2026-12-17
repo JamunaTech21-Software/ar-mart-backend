@@ -54,6 +54,7 @@ the announcement bar, home section content and 3 testimonials.
 - Loading is safe to repeat: missing rows are added, existing ones (and your edits) are kept. The flash sale and hero
   schedule are moved relative to today on every run, so there is always a running sale.
 - A sample customer for the sign-in and account pages: **Rahima Akter**, phone `01712345678`, email `rahima@example.com`, password `armart-demo-123`.
+- Sample orders: track **#AR-10480** with phone `01812345678` (on its way); Rahima has AR-10482, AR-10351, AR-10210 and AR-10102. The next order you place is AR-10483.
 - Sample data is **never loaded in production**, even if the seed is run there.
 
 ### Signing in during development
@@ -88,6 +89,17 @@ Optional: without Stripe keys everything else works and Card is shown as "coming
 3. Put the `whsec_…` it prints in `STRIPE_WEBHOOK_SECRET`, then `docker compose up -d`.
 
 Test cards (any future date, any CVC): `4242 4242 4242 4242` works, `4000 0000 0000 9995` is declined, `4000 0025 0000 3155` asks for 3-D Secure.
+
+### Moving an order through its statuses
+
+Until the admin panel exists, a test tool can do it. Set `DEV_ORDER_STATUS=true` in `.env`, run `docker compose up -d`, then:
+
+```bash
+curl -X POST http://localhost:4100/api/v1/dev/orders/AR-10482/status \
+  -H 'Content-Type: application/json' -d '{"status":"CONFIRMED"}'
+```
+
+Statuses: `CONFIRMED`, `PACKED`, `SHIPPED` (optional `courierName`, `trackingCode`), `DELIVERED`, `CANCELLED`, `RETURNED`. The tool has no login, so keep it off on a server other people can reach; the API refuses to start with it in production.
 
 ### Reset the database
 
@@ -233,6 +245,7 @@ Empty values (`KEY=`) count as not set.
 | `RATE_LIMIT_MAX`                                                           |          | `300`                                          | Requests per window per client IP on `/api/v1`                                                |
 | `INTERNAL_API_KEY`                                                         |          |                                                | 32+ characters. Next.js server requests sending it as `X-Internal-Key` skip the rate limit.   |
 | `LOG_LEVEL`                                                                |          | `info`                                         | `fatal` · `error` · `warn` · `info` · `debug` · `trace` · `silent`                            |
+| `DEV_ORDER_STATUS`                                                         |          | `false`                                        | Test tool to change order statuses; refused in production                                     |
 | `API_DOCS`                                                                 |          | `true`                                         | Serve Swagger UI at `/api/docs`                                                               |
 | `UPLOAD_DIR`                                                               |          | `uploads`                                      | Where uploaded images are written                                                             |
 | `MAX_UPLOAD_MB`                                                            |          | `10`                                           | Maximum size per image                                                                        |

@@ -309,6 +309,7 @@ export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Pr
       nameEn: zone.nameEn,
       etaBn: zone.etaBn,
       etaEn: zone.etaEn,
+      etaDays: zone.etaDays,
     },
     subtotal: c.summary.subtotal,
     discount: c.summary.discount,
