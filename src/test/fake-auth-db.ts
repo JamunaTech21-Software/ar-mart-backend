@@ -156,11 +156,15 @@ const review = model(() => ({ status: 'PENDING', body: null }), [['productId', '
 const paymentMethodSetting = model(() => ({}));
 const deliveryZone = model(() => ({ isActive: true, isDefault: false, sortOrder: 0 }));
 const storeSetting = model(() => ({}));
+const storeInfo = model(() => ({}));
+const announcementBar = model(() => ({}));
 const models = {
   customer,
   paymentMethodSetting,
   deliveryZone,
   storeSetting,
+  storeInfo,
+  announcementBar,
   product,
   wishlistItem,
   review,

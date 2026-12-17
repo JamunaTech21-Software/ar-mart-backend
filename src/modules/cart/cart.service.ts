@@ -347,6 +347,48 @@ export async function addItem(
   return cartView(db, cart);
 }
 
+export type RefillProblem = 'UNAVAILABLE' | 'OUT_OF_STOCK' | 'CART_FULL' | 'QUANTITY_REDUCED';
+
+/**
+ * "Order again": puts an earlier order's items in the cart at today's prices, as far as they can be
+ * bought. Items already in the cart are raised to the ordered quantity, not added on top, so
+ * repeating it changes nothing. Returns, per item, how many are in the cart and what went wrong.
+ */
+export async function refillCart(
+  db: Db,
+  req: Request,
+  res: Response,
+  wanted: readonly { variantId: number | null; quantity: number }[],
+): Promise<{ cart: CartDto; results: { quantity: number; problem: RefillProblem | null }[] }> {
+  const cart = await ensureCart(db, req, res);
+  let lines = await repo.countItems(db, cart.id);
+  const results: { quantity: number; problem: RefillProblem | null }[] = [];
+  for (const w of wanted) {
+    const variant = w.variantId === null ? null : await repo.variant(db, w.variantId, new Date());
+    if (!variant || !isShowable(variant)) {
+      results.push({ quantity: 0, problem: 'UNAVAILABLE' });
+      continue;
+    }
+    const max = priceOf(variant).maxQuantity;
+    const existing = await repo.itemByVariant(db, cart.id, variant.id);
+    if (max === 0) {
+      results.push({ quantity: 0, problem: 'OUT_OF_STOCK' });
+    } else if (!existing && lines >= MAX_LINES) {
+      results.push({ quantity: 0, problem: 'CART_FULL' });
+    } else {
+      const quantity = Math.min(w.quantity, max);
+      await repo.raiseQuantity(db, cart.id, variant.id, quantity);
+      if (!existing) lines++;
+      results.push({
+        quantity: Math.max(quantity, existing?.quantity ?? 0),
+        problem: quantity < w.quantity ? 'QUANTITY_REDUCED' : null,
+      });
+    }
+  }
+  await repo.touch(db, cart.id);
+  return { cart: await cartView(db, cart), results };
+}
+
 export async function updateItem(
   db: Db,
   req: Request,

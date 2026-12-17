@@ -157,6 +157,7 @@ export async function seedSampleOrders(prisma: PrismaClient): Promise<void> {
         sku,
         imagePath: v.product.images[0]?.path ?? null,
         unitPrice: tk(price),
+        compareAtPrice: v.compareAtPrice,
         quantity,
         lineTotal: tk(price * quantity),
       });

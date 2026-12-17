@@ -1,12 +1,31 @@
+import type { Request, Response } from 'express';
+
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { conflict, notFound } from '../../lib/http/errors.js';
 import { logger } from '../../lib/logger.js';
+import { toTaka } from '../../lib/money.js';
+import { refillCart } from '../cart/cart.service.js';
 import { checkoutRepository, type OrderRow } from '../checkout/checkout.repository.js';
 import { hashConfirmationToken, toOrderDto } from '../checkout/checkout.service.js';
+import { getStoreInfo } from '../content/store-info.service.js';
 import { loadLocations } from '../locations/locations.service.js';
-import { buildTimeline, canMove, expectedDeliveryOn, receivedAt } from './order-progress.js';
+import {
+  buildTimeline,
+  canMove,
+  expectedDeliveryOn,
+  ORDER_FILTERS,
+  receivedAt,
+} from './order-progress.js';
+import { renderInvoice } from './invoice.js';
 import { ordersRepository as repo } from './orders.repository.js';
-import type { ChangeStatusInput, OrderProgressDto, TrackedOrderDto } from './orders.schemas.js';
+import type {
+  ChangeStatusInput,
+  OrderListItemDto,
+  OrderProgressDto,
+  OrderStatsDto,
+  ReorderDto,
+  TrackedOrderDto,
+} from './orders.schemas.js';
 
 type Db = PrismaClient;
 
@@ -49,6 +68,19 @@ export async function orderConfirmation(
   return orderDetail(db, row);
 }
 
+/** GET /orders/:orderNo/invoice: the printable page, for whoever may open the confirmation. */
+export async function orderInvoice(
+  db: Db,
+  orderNo: string,
+  who: Parameters<typeof orderConfirmation>[2],
+): Promise<string> {
+  const { order, progress } = await orderConfirmation(db, orderNo, who);
+  if (order.status === 'AWAITING_PAYMENT') {
+    throw conflict('The invoice is ready once this order is paid');
+  }
+  return renderInvoice(order, progress.receivedAt, await getStoreInfo(db));
+}
+
 /** POST /orders/track: anyone who knows the order number and its phone number. No personal data. */
 export async function trackOrder(db: Db, orderNo: string, phone: string): Promise<TrackedOrderDto> {
   const row = await checkoutRepository.findByOrderNo(db, orderNo);
@@ -70,6 +102,70 @@ export async function trackOrder(db: Db, orderNo: string, phone: string): Promis
       total: order.total,
     },
     progress,
+  };
+}
+
+/** GET /me/orders: the PDF 09 table. */
+export async function myOrders(
+  db: Db,
+  customerId: number,
+  q: { filter: keyof typeof ORDER_FILTERS; page: number; limit: number },
+): Promise<{ orders: OrderListItemDto[]; total: number }> {
+  const { rows, total } = await repo.list(db, customerId, ORDER_FILTERS[q.filter], q.page, q.limit);
+  const orders = rows.map((o) => ({
+    orderNo: o.orderNo ?? '',
+    status: o.status,
+    paymentStatus: o.paymentStatus,
+    paymentMethod: o.paymentMethod,
+    createdAt: o.createdAt.toISOString(),
+    total: toTaka(o.total),
+    itemCount: o._count.items,
+  }));
+  return { orders, total };
+}
+
+/** GET /me/orders/stats: the three cards on PDF 09. */
+export async function myOrderStats(db: Db, customerId: number): Promise<OrderStatsDto> {
+  const [counts, saved] = await Promise.all([
+    repo.countByStatus(db, customerId),
+    repo.saved(db, customerId, ['PENDING', 'CONFIRMED', 'PACKED', 'SHIPPED', 'DELIVERED']),
+  ]);
+  const ongoing: readonly string[] = ORDER_FILTERS.ongoing;
+  const sum = (list: typeof counts) => list.reduce((n, c) => n + c.count, 0);
+  return {
+    totalOrders: sum(counts),
+    ongoingOrders: sum(counts.filter((c) => ongoing.includes(c.status))),
+    totalSaved: toTaka(saved),
+  };
+}
+
+/** POST /me/orders/:orderNo/reorder: "Order again" (PDF 09). Any of the customer's own orders. */
+export async function reorder(
+  db: Db,
+  req: Request,
+  res: Response,
+  orderNo: string,
+): Promise<ReorderDto> {
+  const row = await checkoutRepository.findByOrderNo(db, orderNo);
+  if (!row || req.customerId === undefined || row.customerId !== req.customerId) throw noOrder();
+  const { cart, results } = await refillCart(db, req, res, row.items);
+  return {
+    addedCount: results.filter((r) => r.quantity > 0).length,
+    problems: row.items.flatMap((i, n) => {
+      const r = results[n];
+      if (!r?.problem) return [];
+      return [
+        {
+          nameBn: i.productNameBn,
+          nameEn: i.productNameEn,
+          variantLabelBn: i.variantLabelBn,
+          variantLabelEn: i.variantLabelEn,
+          reason: r.problem,
+          quantity: r.quantity,
+        },
+      ];
+    }),
+    cart,
   };
 }
 

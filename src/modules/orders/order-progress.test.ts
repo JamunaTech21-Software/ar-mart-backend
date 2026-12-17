@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import type { OrderStatus } from '../../generated/prisma/client.js';
-import { buildTimeline, canMove, expectedDeliveryOn, receivedAt } from './order-progress.js';
+import { ORDER_STATUSES } from '../checkout/checkout.schemas.js';
+import {
+  buildTimeline,
+  canMove,
+  expectedDeliveryOn,
+  ORDER_FILTERS,
+  receivedAt,
+} from './order-progress.js';
 import { normalizeOrderNo } from './orders.schemas.js';
 
 const t = (time: string) => new Date(`2026-12-${time}:00+06:00`);
@@ -129,5 +136,12 @@ describe('order number as typed', () => {
     for (const bad of ['', 'AR-', '123', 'XX-10480', '10480; DROP', 'AR-12345678901']) {
       expect(normalizeOrderNo(bad)).toBeNull();
     }
+  });
+});
+
+describe('My orders tabs', () => {
+  it('every status is in exactly one tab', () => {
+    const tabs = [...ORDER_FILTERS.ongoing, ...ORDER_FILTERS.completed, ...ORDER_FILTERS.cancelled];
+    expect([...tabs].sort()).toEqual([...ORDER_STATUSES].sort());
   });
 });

@@ -17,6 +17,7 @@ type Db = Pick<
   | 'category'
   | 'customer'
   | '$transaction'
+  | '$executeRaw'
 >;
 
 const COUPON_SELECT = {
@@ -157,7 +158,10 @@ export const cartRepository = {
 
   countItems: (db: Db, cartId: number): Promise<number> => db.cartItem.count({ where: { cartId } }),
 
-  /** Adds to the line for this variant (creating it), never above `max`. */
+  /**
+   * Adds to the line for this variant (creating it), never above `max`. One statement, so quick
+   * clicks at the same moment are all counted.
+   */
   addQuantity: async (
     db: Db,
     cartId: number,
@@ -165,21 +169,24 @@ export const cartRepository = {
     quantity: number,
     max: number,
   ): Promise<void> => {
-    await db.$transaction(async (tx) => {
-      const existing = await tx.cartItem.findUnique({
-        where: { cartId_variantId: { cartId, variantId } },
-      });
-      if (existing) {
-        await tx.cartItem.update({
-          where: { id: existing.id },
-          data: { quantity: Math.min(max, existing.quantity + quantity) },
-        });
-      } else {
-        await tx.cartItem.create({
-          data: { cartId, variantId, quantity: Math.min(max, quantity) },
-        });
-      }
-    });
+    await db.$executeRaw`INSERT INTO cart_items (cartId, variantId, quantity, createdAt, updatedAt)
+      VALUES (${cartId}, ${variantId}, ${Math.min(max, quantity)}, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+      ON DUPLICATE KEY UPDATE quantity = LEAST(quantity + ${quantity}, ${max}), updatedAt = UTC_TIMESTAMP(3)`;
+  },
+
+  /**
+   * Makes sure the cart holds at least `quantity` of this variant. One statement, so a double click
+   * on "Order again" neither doubles the quantity nor fails.
+   */
+  raiseQuantity: async (
+    db: Db,
+    cartId: number,
+    variantId: number,
+    quantity: number,
+  ): Promise<void> => {
+    await db.$executeRaw`INSERT INTO cart_items (cartId, variantId, quantity, createdAt, updatedAt)
+      VALUES (${cartId}, ${variantId}, ${quantity}, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+      ON DUPLICATE KEY UPDATE quantity = GREATEST(quantity, ${quantity}), updatedAt = UTC_TIMESTAMP(3)`;
   },
 
   setQuantity: async (db: Db, itemId: number, quantity: number): Promise<void> => {
