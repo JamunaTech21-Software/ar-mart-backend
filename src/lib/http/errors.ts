@@ -32,6 +32,8 @@ export const ErrorCode = {
   MINIMUM_ORDER_NOT_MET: 'MINIMUM_ORDER_NOT_MET',
   PAYMENT_METHOD_UNAVAILABLE: 'PAYMENT_METHOD_UNAVAILABLE',
   PAYMENT_EXPIRED: 'PAYMENT_EXPIRED',
+  // Admin catalog (Phase 6)
+  PRODUCT_INCOMPLETE: 'PRODUCT_INCOMPLETE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

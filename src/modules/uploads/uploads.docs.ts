@@ -9,7 +9,7 @@ registry.registerPath({
   tags: ['Uploads'],
   summary: 'Upload images',
   description:
-    'Uploads 1–10 images (JPG, PNG or WebP, each up to MAX_UPLOAD_MB, 10 MB by default). The type is checked ' +
+    'Uploads 1–10 images (JPG, PNG or WebP, each up to MAX_UPLOAD_MB, 10 MB by default; folder=products: at most 5 MB). The type is checked ' +
     'from the file contents, not the name. Returns the stored path (save it in the database) and public URL. ' +
     'Needs a signed-in staff member (admin cookies, see Admin).',
   request: {

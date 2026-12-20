@@ -2,6 +2,8 @@ import type { z } from 'zod';
 
 import { logger } from '../../lib/logger.js';
 import { discountPercent, toTaka } from '../../lib/money.js';
+import type { CategoryNode } from '../catalog/categories.schemas.js';
+import type { CategoryTree } from '../catalog/categories.service.js';
 import {
   type ProductSummary,
   type ProductSummaryRow,
@@ -17,6 +19,8 @@ const summaries = (rows: ProductSummaryRow[]): ProductSummary[] =>
 
 /** Section settings through their schema; invalid settings are logged and ignored so the page still renders. */
 type Settings = typeof HomeSectionSettingsSchemas;
+type CategoryTileSetting = z.output<Settings['CATEGORIES']>['tiles'][number];
+type LinkTileSetting = Exclude<CategoryTileSetting, { categorySlug: string }>;
 function settingsOf<K extends keyof Settings>(
   key: K,
   value: unknown,
@@ -29,6 +33,38 @@ function settingsOf<K extends keyof Settings>(
     'Invalid home section settings; ignored',
   );
   return null;
+}
+
+/**
+ * The categories for the configured tiles. The table of PDF 17 drives them: tiles of one level
+ * stand in menu order, and a top-level category without a tile gets one as soon as the shop has a
+ * product in it. Link tiles and tiles of other levels keep their place.
+ */
+export function tilesInMenuOrder(
+  tree: CategoryTree,
+  tiles: CategoryTileSetting[],
+): (CategoryNode | LinkTileSetting)[] {
+  const configured = tiles.map((t) =>
+    'categorySlug' in t ? (tree.bySlug.get(t.categorySlug) ?? null) : t,
+  );
+  const shown = new Set(configured);
+  const isCategory = (t: (typeof configured)[number]) => t !== null && 'slug' in t;
+  configured.splice(
+    configured.findLastIndex(isCategory) + 1,
+    0,
+    ...tree.roots.filter((r) => !shown.has(r) && r.productCount > 0),
+  );
+  const all = new Set(configured);
+  const queues = new Map<CategoryNode | undefined, CategoryNode[]>();
+  return configured.flatMap((t): (CategoryNode | LinkTileSetting)[] => {
+    if (t === null) return [];
+    if (!('slug' in t)) return [t];
+    const parent = tree.parentOf.get(t.id);
+    const queue = queues.get(parent) ?? (parent?.children ?? tree.roots).filter((c) => all.has(c));
+    queues.set(parent, queue);
+    const next = queue.shift();
+    return next ? [next] : [];
+  });
 }
 
 function buildSection(key: string, rawSettings: unknown, d: HomeData): HomeSection | null {
@@ -61,39 +97,30 @@ function buildSection(key: string, rawSettings: unknown, d: HomeData): HomeSecti
       const tree = d.categoryTree;
       if (!tree) return null;
       const settings = settingsOf('CATEGORIES', rawSettings);
-      const tileOf = (slug: string) => {
-        const c = tree.bySlug.get(slug);
-        return c
+      // No tiles configured: show the top-level categories in menu order.
+      const shown = (settings ? tilesInMenuOrder(tree, settings.tiles) : tree.roots).map((t) =>
+        'slug' in t
           ? {
               type: 'category' as const,
-              slug: c.slug,
-              nameBn: c.nameBn,
-              nameEn: c.nameEn,
-              imageUrl: c.imageUrl,
-              icon: c.icon,
-              productCount: c.productCount,
-              linkUrl: `/category/${c.slug}`,
+              slug: t.slug,
+              nameBn: t.nameBn,
+              nameEn: t.nameEn,
+              imageUrl: t.imageUrl,
+              icon: t.icon,
+              productCount: t.productCount,
+              linkUrl: `/category/${t.slug}`,
             }
-          : null;
-      };
-      // No tiles configured: show the top-level categories in menu order.
-      const tiles = settings
-        ? settings.tiles.map((t) =>
-            'categorySlug' in t
-              ? tileOf(t.categorySlug)
-              : {
-                  type: 'link' as const,
-                  slug: null,
-                  nameBn: t.labelBn,
-                  nameEn: t.labelEn,
-                  imageUrl: null,
-                  icon: t.icon,
-                  productCount: null,
-                  linkUrl: t.linkUrl,
-                },
-          )
-        : tree.roots.map((r) => tileOf(r.slug));
-      const shown = tiles.filter((t) => t !== null);
+          : {
+              type: 'link' as const,
+              slug: null,
+              nameBn: t.labelBn,
+              nameEn: t.labelEn,
+              imageUrl: null,
+              icon: t.icon,
+              productCount: null,
+              linkUrl: t.linkUrl,
+            },
+      );
       return shown.length ? { key: 'CATEGORIES', tiles: shown } : null;
     }
     case 'FLASH_SALE': {
