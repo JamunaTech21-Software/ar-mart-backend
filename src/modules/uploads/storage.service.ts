@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { config } from '../../config/env.js';
@@ -18,6 +18,14 @@ export interface StoredFile {
   mimeType: string;
   size: number;
 }
+
+const PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/** MAX_UPLOAD_MB, but at most 5 MB for product images (PDF 16). */
+const maxBytesFor = (folder: UploadFolder) =>
+  folder === 'products'
+    ? Math.min(PRODUCT_IMAGE_BYTES, config.uploads.maxBytes)
+    : config.uploads.maxBytes;
 
 /** Public URL for a stored relative path. */
 export function publicUrlFor(relativePath: string): string {
@@ -44,11 +52,12 @@ export async function saveImage(
   folder: UploadFolder,
   now = new Date(),
 ): Promise<StoredFile> {
-  if (data.length > config.uploads.maxBytes) {
+  const maxBytes = maxBytesFor(folder);
+  if (data.length > maxBytes) {
     throw new AppError(
       413,
       ErrorCode.PAYLOAD_TOO_LARGE,
-      `Each file must be ${maxSizeLabel()} or smaller`,
+      `Each file must be ${maxSizeLabel(maxBytes)} or smaller`,
     );
   }
   const ext = detectImageType(data);
@@ -83,12 +92,20 @@ export async function saveImage(
   };
 }
 
+export async function fileExists(relativePath: string): Promise<boolean> {
+  try {
+    return (await stat(resolveInside(relativePath))).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** Deletes a stored file (e.g. when an image is replaced). Missing files are ignored. */
 export async function deleteFile(relativePath: string): Promise<void> {
   await rm(resolveInside(relativePath), { force: true });
 }
 
-export function maxSizeLabel(): string {
-  const mb = config.uploads.maxBytes / (1024 * 1024);
+export function maxSizeLabel(bytes: number = config.uploads.maxBytes): string {
+  const mb = bytes / (1024 * 1024);
   return `${String(Number.isInteger(mb) ? mb : mb.toFixed(1))} MB`;
 }

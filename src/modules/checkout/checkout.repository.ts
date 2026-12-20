@@ -157,7 +157,8 @@ export const checkoutRepository = {
             const [row] = await tx.$queryRaw<
               { stock: number }[]
             >`SELECT stock FROM product_variants WHERE id = ${l.variantId} FOR UPDATE`;
-            const take = Math.min(Math.max(row?.stock ?? 0, 0), l.quantity);
+            if (!row) throw new OrderConflict('STOCK', l.variantId); // deleted a moment ago
+            const take = Math.min(Math.max(row.stock, 0), l.quantity);
             if (take > 0) {
               await tx.productVariant.updateMany({
                 where: { id: l.variantId },

@@ -5,6 +5,9 @@ import { limit, MIN } from '../../lib/http/rate-limit.js';
 import { sendNoContent, sendOk } from '../../lib/http/response.js';
 import { parseRequest } from '../../lib/http/validate.js';
 import { prisma } from '../../lib/prisma.js';
+import { adminProductsCsvRouter } from '../catalog/admin-products-csv.routes.js';
+import { adminProductsRouter } from '../catalog/admin-products.routes.js';
+import { adminCategoriesRouter } from '../catalog/admin-categories.routes.js';
 import {
   AdminChangePasswordBody,
   AdminForgotPasswordBody,
@@ -119,3 +122,6 @@ adminRouter.post(
 adminRouter.use('/admin', notificationsRouter);
 adminRouter.use('/admin', searchRouter);
 adminRouter.use('/admin', staffRouter);
+adminRouter.use('/admin', adminCategoriesRouter);
+adminRouter.use('/admin', adminProductsCsvRouter); // before /products/:id
+adminRouter.use('/admin', adminProductsRouter);

@@ -12,7 +12,7 @@ import {
 } from '../catalog/product-summary.js';
 import type * as HomeRepository from './home.repository.js';
 import { type HomeData, fetchHomeData, justForYouPage } from './home.repository.js';
-import { buildHome } from './home.service.js';
+import { buildHome, tilesInMenuOrder } from './home.service.js';
 
 vi.mock('../../lib/logger.js', () => import('../../test/logger-mock.js'));
 vi.mock('../../lib/prisma.js', () => ({ prisma: {} }));
@@ -225,7 +225,7 @@ describe('buildHome', () => {
     expect(JSON.stringify(home)).not.toContain('desktopImagePath');
   });
 
-  it('CATEGORIES: tiles from settings (category or link), skipping unknown slugs; falls back to top-level categories', () => {
+  it('CATEGORIES: tiles from settings (category or link) plus top-level categories with products, skipping unknown slugs; falls back to top-level categories', () => {
     const tree = buildCategoryTree(
       [
         {
@@ -270,15 +270,16 @@ describe('buildHome', () => {
     expect(configured.sections[0]).toEqual({
       key: 'CATEGORIES',
       tiles: [
+        expect.objectContaining({ slug: 'ground-spices' }),
         {
           type: 'category',
-          slug: 'ground-spices',
-          nameBn: 'গুঁড়া',
-          nameEn: 'Ground spices',
+          slug: 'spices',
+          nameBn: 'মশলা',
+          nameEn: 'Spices',
           imageUrl: null,
-          icon: null,
+          icon: 'pepper',
           productCount: 9,
-          linkUrl: '/category/ground-spices',
+          linkUrl: '/category/spices',
         },
         {
           type: 'link',
@@ -294,6 +295,36 @@ describe('buildHome', () => {
     });
     const fallback = buildHome(empty({ categoryTree: tree, sections: [section('CATEGORIES')] }));
     expect(fallback.sections[0]).toMatchObject({ tiles: [{ slug: 'spices', productCount: 9 }] });
+  });
+
+  it('CATEGORIES: tiles of one level follow the menu order; others keep their place', () => {
+    const row = (id: number, slug: string, parentId: number | null, sortOrder: number) => ({
+      id,
+      slug,
+      nameBn: slug,
+      nameEn: slug,
+      parentId,
+      imagePath: null,
+      icon: null,
+      showInMenu: true,
+      sortOrder,
+    });
+    const tree = buildCategoryTree(
+      [
+        row(1, 'spices', null, 30),
+        row(2, 'ground', 1, 10),
+        row(3, 'rice', null, 10),
+        row(4, 'honey', null, 20),
+        row(5, 'new', null, 15),
+        row(6, 'new-empty', null, 16),
+      ],
+      new Map([[5, 1]]),
+    );
+    const tile = (categorySlug: string) => ({ categorySlug });
+    const offer = { labelBn: 'অ', labelEn: 'Offer', icon: 'tag' as const, linkUrl: '/offers' };
+    const tiles = [tile('spices'), tile('ground'), tile('rice'), tile('honey'), offer];
+    const slugs = tilesInMenuOrder(tree, tiles).map((t) => ('slug' in t ? t.slug : t.linkUrl));
+    expect(slugs).toEqual(['rice', 'ground', 'new', 'honey', 'spices', '/offers']);
   });
 
   it('FLASH_SALE: sale price vs normal price, sold %, end time; unpublished products left out', () => {

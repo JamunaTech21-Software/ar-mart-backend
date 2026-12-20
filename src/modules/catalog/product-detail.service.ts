@@ -1,6 +1,7 @@
-import type { PrismaClient } from '../../generated/prisma/client.js';
+import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { notFound } from '../../lib/http/errors.js';
 import { discountPercent, toTaka } from '../../lib/money.js';
+import { showRichText } from '../../lib/rich-text.js';
 import { publicUrlFor } from '../uploads/storage.service.js';
 import { categoryDetail, loadCategoryTree } from './categories.service.js';
 import type { ProductDetail } from './product-detail.schemas.js';
@@ -40,9 +41,18 @@ export async function findShowableProductId(
   return found.id;
 }
 
-export async function getProductDetail(db: Db, slug: string, now: Date): Promise<ProductDetail> {
+/** The public product page. */
+export const getProductDetail = (db: Db, slug: string, now: Date): Promise<ProductDetail> =>
+  productDetail(db, { slug, ...SHOWABLE_PRODUCT }, now);
+
+/** The same answer for any product with a default size, so staff can look at a draft. */
+export async function productDetail(
+  db: Db,
+  where: Prisma.ProductWhereInput,
+  now: Date,
+): Promise<ProductDetail> {
   const p = await db.product.findFirst({
-    where: { slug, ...SHOWABLE_PRODUCT },
+    where,
     include: {
       category: { select: { slug: true } },
       brand: { select: { name: true, slug: true } },
@@ -86,10 +96,10 @@ export async function getProductDetail(db: Db, slug: string, now: Date): Promise
     nameEn: p.nameEn,
     shortDescriptionBn: p.shortDescriptionBn,
     shortDescriptionEn: p.shortDescriptionEn,
-    descriptionBn: p.descriptionBn,
-    descriptionEn: p.descriptionEn,
-    usageBn: p.usageBn,
-    usageEn: p.usageEn,
+    descriptionBn: showRichText(p.descriptionBn),
+    descriptionEn: showRichText(p.descriptionEn),
+    usageBn: showRichText(p.usageBn),
+    usageEn: showRichText(p.usageEn),
     category: crumbs[crumbs.length - 1] ?? { slug: p.category.slug, nameBn: '', nameEn: '' },
     breadcrumb: crumbs,
     brand: p.brand,

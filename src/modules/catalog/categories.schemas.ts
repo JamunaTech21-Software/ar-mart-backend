@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { SLUG_PATTERN } from '../../lib/slug.js';
+
 const nodeFields = {
   id: z.number().int().meta({ example: 2 }),
   slug: z.string().meta({ example: 'ground-spices' }),
@@ -67,6 +69,6 @@ export const CategorySlugParamsSchema = z.object({
   slug: z
     .string()
     .max(140)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, { error: 'must be a category slug, e.g. ground-spices' })
+    .regex(SLUG_PATTERN, { error: 'must be a category slug, e.g. ground-spices' })
     .meta({ example: 'ground-spices' }),
 });

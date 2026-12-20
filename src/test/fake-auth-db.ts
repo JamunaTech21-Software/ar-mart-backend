@@ -93,7 +93,7 @@ function model(
           orderBy,
         )[0] ?? null,
       ),
-    findMany: ({ where, orderBy }: { where?: Where; orderBy?: OrderBy }) =>
+    findMany: ({ where, orderBy }: { where?: Where; orderBy?: OrderBy } = {}) =>
       Promise.resolve(
         sortRows(
           rows.filter((r) => matches(r, where)),
@@ -168,7 +168,26 @@ const division = model(() => ({}));
 const district = model(() => ({}));
 const thana = model(() => ({ isCityArea: false }));
 /** Product rows are inserted by the test in ProductSummaryRow shape (select is ignored). */
-const product = model(() => ({}));
+const productRows = model(() => ({}));
+const product = {
+  ...productRows,
+  /** Counts per category, the only grouping used with this fake (admin categories). */
+  groupBy: () => {
+    const counts = new Map<unknown, number>();
+    for (const r of productRows.rows()) {
+      counts.set(r.categoryId, (counts.get(r.categoryId) ?? 0) + 1);
+    }
+    return Promise.resolve(
+      [...counts].map(([categoryId, n]) => ({ categoryId, _count: { _all: n } })),
+    );
+  },
+};
+const category = model(
+  () => ({ parentId: null, imagePath: null, icon: null, sortOrder: 0, showInMenu: true }),
+  ['slug'],
+);
+const homeSection = model(() => ({ settings: null }));
+const heroSlide = model(() => ({ linkUrl: null }));
 const wishlistItem = model(() => ({}), [['customerId', 'productId']]);
 const review = model(() => ({ status: 'PENDING', body: null }), [['productId', 'customerId']]);
 const paymentMethodSetting = model(() => ({}));
@@ -189,6 +208,9 @@ const models = {
   storeInfo,
   announcementBar,
   product,
+  category,
+  homeSection,
+  heroSlide,
   wishlistItem,
   review,
   otpCode,
@@ -223,6 +245,10 @@ export function resetFakeDb(): void {
     passwordResetToken,
     address,
     product,
+    category,
+    homeSection,
+    heroSlide,
+    storeInfo,
     wishlistItem,
     review,
   ]) {

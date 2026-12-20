@@ -89,7 +89,7 @@ docker compose down                        # stop and remove containers (data is
 Optional: without Stripe keys everything else works and Card is shown as "coming soon". To try it (test mode, no real money):
 
 1. Put `STRIPE_SECRET_KEY` (`sk_test_…`) and `STRIPE_PUBLISHABLE_KEY` (`pk_test_…`) from <https://dashboard.stripe.com/test/apikeys> in `.env`.
-2. Install the [Stripe CLI](https://docs.stripe.com/stripe-cli), then keep this running: `stripe listen --forward-to localhost:4100/api/v1/payments/stripe/webhook`
+2. Install the [Stripe CLI](https://docs.stripe.com/stripe-cli), then keep this running: `stripe listen --events payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled --forward-to localhost:4100/api/v1/payments/stripe/webhook`
 3. Put the `whsec_…` it prints in `STRIPE_WEBHOOK_SECRET`, then `docker compose up -d`.
 
 Test cards (any future date, any CVC): `4242 4242 4242 4242` works, `4000 0000 0000 9995` is declined, `4000 0025 0000 3155` asks for 3-D Secure.
@@ -135,18 +135,18 @@ Every response has one of two shapes:
   "details": [ { "location": "body", "path": "phone", "message": "..." } ] } }
 ```
 
-| HTTP | `error.code`                                        | When                                                     |
-| ---- | --------------------------------------------------- | -------------------------------------------------------- |
-| 400  | `BAD_REQUEST` · `INVALID_JSON` · `VALIDATION_ERROR` | Bad input (`details` lists each field problem)           |
-| 401  | `UNAUTHORIZED`                                      | Not signed in or session expired                         |
-| 403  | `FORBIDDEN`                                         | Not allowed (also: browser origin not in `CORS_ORIGINS`) |
-| 404  | `NOT_FOUND`                                         | Unknown route or record                                  |
-| 409  | `CONFLICT`                                          | Already exists                                           |
-| 413  | `PAYLOAD_TOO_LARGE`                                 | Body over 1 MB, or an image over `MAX_UPLOAD_MB`         |
-| 415  | `UNSUPPORTED_MEDIA_TYPE`                            | Not a JPG, PNG or WebP image                             |
-| 429  | `TOO_MANY_REQUESTS`                                 | Rate limit; see `Retry-After`                            |
-| 500  | `INTERNAL_ERROR`                                    | Unexpected; details only in the server log               |
-| 503  | `SERVICE_UNAVAILABLE`                               | Database not reachable                                   |
+| HTTP | `error.code`                                        | When                                                              |
+| ---- | --------------------------------------------------- | ----------------------------------------------------------------- |
+| 400  | `BAD_REQUEST` · `INVALID_JSON` · `VALIDATION_ERROR` | Bad input (`details` lists each field problem)                    |
+| 401  | `UNAUTHORIZED`                                      | Not signed in or session expired                                  |
+| 403  | `FORBIDDEN`                                         | Not allowed (also: browser origin not in `CORS_ORIGINS`)          |
+| 404  | `NOT_FOUND`                                         | Unknown route or record                                           |
+| 409  | `CONFLICT`                                          | Already exists                                                    |
+| 413  | `PAYLOAD_TOO_LARGE`                                 | Body over 1 MB, or an image over `MAX_UPLOAD_MB` (products: 5 MB) |
+| 415  | `UNSUPPORTED_MEDIA_TYPE`                            | Not a JPG, PNG or WebP image                                      |
+| 429  | `TOO_MANY_REQUESTS`                                 | Rate limit; see `Retry-After`                                     |
+| 500  | `INTERNAL_ERROR`                                    | Unexpected; details only in the server log                        |
+| 503  | `SERVICE_UNAVAILABLE`                               | Database not reachable                                            |
 
 Codes are a stable contract: new ones may be added, existing ones are never renamed.
 
