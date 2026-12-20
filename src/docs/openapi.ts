@@ -20,6 +20,7 @@ import '../modules/account/account.docs.js';
 import '../modules/locations/locations.docs.js';
 import '../modules/reviews/reviews.docs.js';
 import '../modules/wishlist/wishlist.docs.js';
+import '../modules/admin/admin.docs.js';
 
 const DESCRIPTION = `REST API for the AR Mart storefront and admin panel.
 
@@ -49,7 +50,8 @@ export function openApiDocument() {
       { name: 'Checkout', description: 'Delivery options, price for an address, placing orders' },
       { name: 'Orders', description: 'After checkout: confirmation, tracking, my orders' },
       { name: 'Wishlist', description: "The signed-in customer's saved products" },
-      { name: 'Uploads', description: 'Image uploads (admin)' },
+      { name: 'Admin', description: 'Admin panel: staff sign-in (own cookies), roles, passwords' },
+      { name: 'Uploads', description: 'Image uploads (staff only)' },
     ],
   });
   return cached;

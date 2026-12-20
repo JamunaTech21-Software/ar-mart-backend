@@ -8,17 +8,23 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../app.js';
 import { config } from '../../config/env.js';
 import { gif, jpg, png, svg, text, webp } from '../../test/images.js';
+import { staffCookie } from '../../test/staff-login.js';
 import { detectImageType } from './image-type.js';
 import { deleteFile, saveImage } from './storage.service.js';
 
 vi.mock('../../lib/logger.js', () => import('../../test/logger-mock.js'));
+vi.mock('../../lib/prisma.js', async () => ({
+  prisma: (await import('../../test/fake-auth-db.js')).fakeDb,
+}));
 
 const app = createApp();
 const root = config.uploads.dir;
+let cookie = '';
 const upload = (folder = 'products') =>
-  request(app).post(`/api/v1/uploads/images?folder=${folder}`);
+  request(app).post(`/api/v1/uploads/images?folder=${folder}`).set('Cookie', cookie);
 
 beforeAll(async () => {
+  cookie = await staffCookie();
   await rm(root, { recursive: true, force: true });
 });
 afterAll(async () => {
@@ -141,6 +147,7 @@ describe('POST /api/v1/uploads/images', () => {
     expect(bad.body.error.details[0]).toMatchObject({ location: 'query', path: 'folder' });
     const missing = await request(app)
       .post('/api/v1/uploads/images')
+      .set('Cookie', cookie)
       .attach('files', png(), 'p.png');
     expect(missing.status).toBe(400);
   });

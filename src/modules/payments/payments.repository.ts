@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
+import { notifyNewOrder } from '../admin/notifications.events.js';
 import { giveBack } from '../orders/give-back.js';
 
 /**
@@ -118,6 +119,7 @@ export const paymentsRepository = {
                 isInternal: true,
               },
         });
+        if (paid.count) await notifyNewOrder(tx, order.id);
         return { result: paid.count ? 'PAID' : 'PAID_AFTER_CANCEL', order };
       });
     } catch (e) {

@@ -4,6 +4,7 @@ import type {
   Prisma,
   PrismaClient,
 } from '../../generated/prisma/client.js';
+import { notifyNewOrder, notifyStock } from '../admin/notifications.events.js';
 
 /** Database work for placing orders, kept apart so tests can replace it. */
 type Db = PrismaClient;
@@ -249,6 +250,13 @@ export const checkoutRepository = {
           where: { id: created.id },
           data: { orderNo: `AR-${String(10000 + created.id)}` },
         });
+        // Card orders are announced when they are paid (payments.repository); their stock is taken now.
+        if (o.status === 'PENDING') await notifyNewOrder(tx, created.id);
+        await notifyStock(
+          tx,
+          created.id,
+          lines.map((l) => ({ variantId: l.variantId, taken: taken.get(l) ?? l.quantity })),
+        );
         await tx.cartItem.deleteMany({ where: { cartId: o.cartId } });
         await tx.cart.update({
           where: { id: o.cartId },

@@ -18,6 +18,12 @@ const hashResetToken = (token: string) => keyedHash(config.jwt.refreshSecret, `r
 /** Compared against when the email is unknown, so both cases take the same time. */
 let dummyHash: Promise<string> | null = null;
 
+/** Spends the same time as a real check, so an unknown email cannot be told from a wrong password. */
+export async function verifyAgainstNothing(password: string): Promise<void> {
+  dummyHash ??= hashPassword('not-a-real-password-0000');
+  await verify(await dummyHash, password);
+}
+
 const invalidCredentials = () =>
   new AppError(401, ErrorCode.INVALID_CREDENTIALS, 'The email or password is not correct');
 const blocked = () =>
@@ -47,8 +53,7 @@ export async function loginWithEmail(
 ): Promise<Customer> {
   const customer = await db.customer.findUnique({ where: { email: input.email } });
   if (!customer?.passwordHash) {
-    dummyHash ??= hashPassword('not-a-real-password-0000');
-    await verify(await dummyHash, input.password);
+    await verifyAgainstNothing(input.password);
     throw invalidCredentials();
   }
   if (!(await verify(customer.passwordHash, input.password))) throw invalidCredentials();

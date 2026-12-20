@@ -231,6 +231,8 @@ function build(env: z.infer<typeof schema>) {
     cookies: {
       secure: env.NODE_ENV === 'production' || env.CROSS_SITE_COOKIES,
       sameSite: env.CROSS_SITE_COOKIES ? ('none' as const) : ('lax' as const),
+      /** Admin cookies are never sent when another site links to or calls us. */
+      adminSameSite: env.CROSS_SITE_COOKIES ? ('none' as const) : ('strict' as const),
     },
     devOrderStatus: env.DEV_ORDER_STATUS,
     logLevel: env.LOG_LEVEL,

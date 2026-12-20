@@ -6,6 +6,8 @@ import { seedSampleCoupons } from './sample/coupons.js';
 import { seedSampleCustomers } from './sample/customers.js';
 import { copySampleImages } from './sample/images.js';
 import { seedSampleOrders } from './sample/orders.js';
+import { seedSampleNotifications } from './sample/notifications.js';
+import { seedSampleStaff } from './sample/staff.js';
 
 /** Sample data must never reach the live shop: these steps do nothing in production. */
 function sampleOnly(step: SeedStep): SeedStep {
@@ -41,4 +43,6 @@ export const seedSteps: readonly SeedStep[] = [
   sampleOnly({ name: 'sample-customers', run: seedSampleCustomers }),
   sampleOnly({ name: 'sample-coupons', run: seedSampleCoupons }),
   sampleOnly({ name: 'sample-orders', run: seedSampleOrders }),
+  sampleOnly({ name: 'sample-staff', run: seedSampleStaff }),
+  sampleOnly({ name: 'sample-notifications', run: seedSampleNotifications }),
 ];

@@ -55,6 +55,7 @@ the announcement bar, home section content and 3 testimonials.
   schedule are moved relative to today on every run, so there is always a running sale.
 - A sample customer for the sign-in and account pages: **Rahima Akter**, phone `01712345678`, email `rahima@example.com`, password `armart-demo-123`.
 - Sample orders: track **#AR-10480** with phone `01812345678` (on its way); Rahima has AR-10482, AR-10351, AR-10210 and AR-10102. The next order you place is AR-10483.
+- Two sample staff accounts for the admin panel: **owner@example.com** (owner) and **manager@example.com** (store manager), both with password `armart-demo-123`. The sign-in code is in the API log, like every SMS.
 - Sample data is **never loaded in production**, even if the seed is run there.
 
 ### Signing in during development
@@ -68,6 +69,9 @@ docker compose logs api | grep "mock email"   # the password reset link
 
 Login uses two HttpOnly cookies (`am_access`, 15 minutes; `am_refresh`, 30 days, sent only to `/api/v1/auth`).
 When a request returns **401**, call `POST /api/v1/auth/refresh` once and retry.
+
+The admin panel has its own login (`POST /api/v1/admin/auth/login`, then `/verify` with the SMS code) and its own cookies
+(`am_admin_access`, `am_admin_refresh`). After a **401** on an admin request, call `POST /api/v1/admin/auth/refresh` once and retry.
 
 ### Everyday commands
 
@@ -272,4 +276,15 @@ Same `docker compose up -d --build`, with a production `.env`:
 - `SEED_ON_START=false`, `SHADOW_DATABASE_URL=` (empty)
 - `API_DOCS` as preferred
 
-MySQL is bound to `127.0.0.1` and never exposed to the network. Uploads are refused in production until admin sign-in exists (Phase 5). Full go-live steps come in Phase 10 (HTTPS proxy, backups, monitoring).
+MySQL is bound to `127.0.0.1` and never exposed to the network. Full go-live steps come in Phase 10 (HTTPS proxy, backups, monitoring).
+
+### First owner of the admin panel
+
+No admin account exists on a new server. Create the owner once; the command asks for name, email, mobile number and password
+(the password is not shown). The owner then adds the other staff in the admin panel.
+
+```bash
+docker compose exec api node dist/cli/create-owner.js
+```
+
+It refuses when there is already an owner. The sample staff accounts cannot sign in when `NODE_ENV=production`.

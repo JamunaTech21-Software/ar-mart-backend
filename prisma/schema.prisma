@@ -160,31 +160,32 @@ model Product {
 
 /// A sellable size of a product: 100g, 250g, 1kg … (PDF 16 "Variants & inventory").
 model ProductVariant {
-  id                Int             @id @default(autoincrement())
+  id                Int                 @id @default(autoincrement())
   productId         Int
-  product           Product         @relation("ProductVariants", fields: [productId], references: [id], onDelete: Cascade)
-  defaultOf         Product?        @relation("DefaultVariant")
+  product           Product             @relation("ProductVariants", fields: [productId], references: [id], onDelete: Cascade)
+  defaultOf         Product?            @relation("DefaultVariant")
   flashSaleItems    FlashSaleItem[]
   cartItems         CartItem[]
   orderItems        OrderItem[]
+  notifications     AdminNotification[]
   /// Chip label on the product page, e.g. "২৫০ গ্রাম" / "250g".
-  labelBn           String          @db.VarChar(60)
-  labelEn           String          @db.VarChar(60)
+  labelBn           String              @db.VarChar(60)
+  labelEn           String              @db.VarChar(60)
   /// Weight in grams for the weight filter (PDF 02); null for items not sold by weight.
   weightGrams       Int?
-  sku               String          @unique @db.VarChar(64)
+  sku               String              @unique @db.VarChar(64)
   /// Selling price in poisha (৳180 = 18000).
   price             Int
   /// Old price, shown struck through (poisha). Discount % = 1 − price / compareAtPrice.
   compareAtPrice    Int?
   /// Cost per item (poisha), for margin in the admin. Never sent to the storefront.
   costPrice         Int?
-  stock             Int             @default(0)
+  stock             Int                 @default(0)
   /// "Low" stock pill when stock ≤ this (PDF 15, 16).
-  lowStockThreshold Int             @default(20)
-  sortOrder         Int             @default(0)
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  lowStockThreshold Int                 @default(20)
+  sortOrder         Int                 @default(0)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
 
   @@index([productId, sortOrder])
   @@index([price])
@@ -215,19 +216,20 @@ enum ReviewStatus {
 /// Product review (PDF 03 "Reviews" tab). Only APPROVED reviews are shown and counted.
 /// A customer link is added in Phase 2 (customer accounts).
 model Review {
-  id         Int          @id @default(autoincrement())
-  productId  Int
-  product    Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  id           Int                @id @default(autoincrement())
+  productId    Int
+  product      Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
   /// 1–5 stars.
-  rating     Int          @db.TinyInt
-  body       String?      @db.Text
-  authorName String       @db.VarChar(100)
+  rating       Int                @db.TinyInt
+  body         String?            @db.Text
+  authorName   String             @db.VarChar(100)
   /// Set for reviews written by a logged-in customer (P2-BE-09); null for older/imported reviews.
-  customerId Int?
-  customer   Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  status     ReviewStatus @default(PENDING)
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  customerId   Int?
+  customer     Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  status       ReviewStatus       @default(PENDING)
+  notification AdminNotification?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
 
   @@unique([productId, customerId])
   @@index([productId, status, createdAt])
@@ -827,6 +829,7 @@ model Order {
   history               OrderStatusHistory[]
   payments              Payment[]
   redemption            CouponRedemption?
+  notifications         AdminNotification[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
@@ -913,4 +916,140 @@ model PaymentEvent {
   receivedAt DateTime @default(now())
 
   @@map("payment_events")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Admin accounts (Phase 5, AM-82). Completely separate from customers: own table, own sessions,
+// own cookies. Permissions per role are in src/modules/admin/permissions.ts.
+// ---------------------------------------------------------------------------------------------
+
+enum AdminRole {
+  /// Everything, including staff accounts and settings.
+  OWNER
+  /// Daily work: orders, customers, products, content. No staff accounts or settings.
+  STORE_MANAGER
+}
+
+model AdminUser {
+  id           Int       @id @default(autoincrement())
+  name         String    @db.VarChar(100)
+  email        String    @unique @db.VarChar(191)
+  /// 01XXXXXXXXX; the sign-in code is sent here.
+  phone        String    @db.VarChar(11)
+  /// argon2id. Null until a new staff member has chosen a password (5C).
+  passwordHash String?   @db.VarChar(255)
+  role         AdminRole
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  sessions          AdminSession[]
+  loginCodes        AdminLoginCode[]
+  passwordTokens    AdminPasswordToken[]
+  readNotifications AdminNotificationRead[]
+
+  @@map("admin_users")
+}
+
+/// One sign-in on one device. Read on every admin request, so ending it works at once.
+model AdminSession {
+  id                String    @id @db.Char(36)
+  adminId           Int
+  admin             AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  /// HMAC-SHA256 of the current refresh token; swapped on every refresh.
+  tokenHash         String    @db.Char(64)
+  /// The token before it: accepted for a few seconds (two tabs refreshing together).
+  previousTokenHash String?   @db.Char(64)
+  rotatedAt         DateTime?
+  /// "Keep me signed in on this device" (PDF 11).
+  remember          Boolean
+  /// Fixed at sign-in (30 days or 12 hours); refreshing does not extend it.
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  userAgent         String?   @db.VarChar(255)
+  ip                String?   @db.VarChar(45)
+  createdAt         DateTime  @default(now())
+
+  @@index([adminId])
+  @@index([expiresAt])
+  @@map("admin_sessions")
+}
+
+/// SMS code for step 2 of the sign-in. Resending adds a row with the same challengeId; only the
+/// newest one works.
+model AdminLoginCode {
+  id          Int       @id @default(autoincrement())
+  challengeId String    @db.Char(36)
+  adminId     Int
+  admin       AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  /// HMAC-SHA256 of challengeId + code.
+  codeHash    String    @db.Char(64)
+  remember    Boolean
+  expiresAt   DateTime
+  attempts    Int       @default(0)
+  consumedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([challengeId])
+  @@index([adminId, createdAt])
+  @@map("admin_login_codes")
+}
+
+/// Link for choosing a password ("Forgot?", and the first password of new staff). Works once.
+model AdminPasswordToken {
+  id        Int       @id @default(autoincrement())
+  adminId   Int
+  admin     AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique @db.Char(64)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([adminId])
+  @@map("admin_password_tokens")
+}
+
+enum AdminNotificationType {
+  /// Cash orders when placed, card orders once paid.
+  NEW_ORDER
+  /// An order brought the stock down to the variant's lowStockThreshold or below.
+  LOW_STOCK
+  OUT_OF_STOCK
+  /// A customer review waits for approval.
+  NEW_REVIEW
+}
+
+/// The bell (PDF 12). Written in the same transaction as its event; seen by all staff.
+model AdminNotification {
+  id        Int                   @id @default(autoincrement())
+  type      AdminNotificationType
+  /// Names the event, e.g. "order:483": the same event can never be stored twice.
+  eventKey  String                @unique @db.VarChar(80)
+  orderId   Int?
+  order     Order?                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId Int?
+  variant   ProductVariant?       @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  reviewId  Int?                  @unique
+  review    Review?               @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  /// Units left at that moment (stock notifications).
+  stock     Int?
+  createdAt DateTime              @default(now())
+
+  reads AdminNotificationRead[]
+
+  @@index([createdAt])
+  @@map("admin_notifications")
+}
+
+/// Who has read what. No row = unread.
+model AdminNotificationRead {
+  adminId        Int
+  admin          AdminUser         @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  notificationId Int
+  notification   AdminNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  readAt         DateTime          @default(now())
+
+  @@id([adminId, notificationId])
+  @@map("admin_notification_reads")
 }

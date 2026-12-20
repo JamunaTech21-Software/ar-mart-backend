@@ -13,7 +13,8 @@ function matches(row: Row, where: Where = {}): boolean {
     if (cond === null) return value === null || value === undefined;
     if (cond instanceof Date) return value instanceof Date && value.getTime() === cond.getTime();
     if (typeof cond === 'object') {
-      const c = cond as { gt?: Date; lte?: Date; in?: unknown[]; not?: unknown };
+      const c = cond as { gt?: Date; lte?: Date; lt?: number; in?: unknown[]; not?: unknown };
+      if (c.lt !== undefined && !(Number(value) < c.lt)) return false;
       if (c.in && !c.in.includes(value)) return false;
       if ('not' in c)
         return c.not === null ? value !== null && value !== undefined : value !== c.not;
@@ -75,8 +76,10 @@ function model(
       rows.push(row);
       return Promise.resolve({ ...row });
     },
-    findUnique: ({ where }: { where: Where }) =>
-      Promise.resolve(rows.find((r) => matches(r, where)) ?? null),
+    findUnique: ({ where }: { where: Where }) => {
+      const row = rows.find((r) => matches(r, where));
+      return Promise.resolve(row ? { ...row } : null);
+    },
     findUniqueOrThrow: ({ where }: { where: Where }) => {
       const row = rows.find((r) => matches(r, where));
       return row
@@ -95,7 +98,7 @@ function model(
         sortRows(
           rows.filter((r) => matches(r, where)),
           orderBy,
-        ),
+        ).map((r) => ({ ...r })),
       ),
     count: ({ where }: { where?: Where }) =>
       Promise.resolve(rows.filter((r) => matches(r, where)).length),
@@ -123,7 +126,12 @@ function model(
     },
     updateMany: ({ where, data }: { where: Where; data: Record<string, unknown> }) => {
       const hit = rows.filter((r) => matches(r, where));
-      for (const row of hit) Object.assign(row, data);
+      for (const row of hit) {
+        for (const [key, v] of Object.entries(data)) {
+          const inc = (v as { increment?: number } | null)?.increment;
+          row[key] = inc === undefined ? v : Number(row[key]) + inc;
+        }
+      }
       return Promise.resolve({ count: hit.length });
     },
   };
@@ -145,6 +153,16 @@ const otpCode = model(() => ({ purpose: 'SIGN_IN', attempts: 0, consumedAt: null
 const refreshToken = model(() => ({ revokedAt: null, userAgent: null, ip: null }), ['tokenHash']);
 const passwordResetToken = model(() => ({ usedAt: null }), ['tokenHash']);
 
+const adminUser = model(
+  () => ({ passwordHash: null, isActive: true, lastLoginAt: null }),
+  ['email'],
+);
+const adminSession = model(() => ({ previousTokenHash: null, rotatedAt: null, revokedAt: null }));
+const adminLoginCode = model(() => ({ attempts: 0, consumedAt: null }));
+const adminPasswordToken = model(() => ({ usedAt: null }), ['tokenHash']);
+
+const adminNotification = model(() => ({}), ['eventKey']);
+
 const address = model(() => ({ label: 'HOME', isDefault: false }));
 const division = model(() => ({}));
 const district = model(() => ({}));
@@ -160,6 +178,11 @@ const storeInfo = model(() => ({}));
 const announcementBar = model(() => ({}));
 const models = {
   customer,
+  adminUser,
+  adminSession,
+  adminLoginCode,
+  adminPasswordToken,
+  adminNotification,
   paymentMethodSetting,
   deliveryZone,
   storeSetting,
@@ -176,14 +199,25 @@ const models = {
   district,
   thana,
 };
+/** The only raw query used with this fake: the owners who can sign in (admin/staff.service). */
+const lockedOwners = () =>
+  Promise.resolve(
+    adminUser.rows().filter((a) => a.role === 'OWNER' && a.isActive && a.passwordHash),
+  );
+
 export const fakeDb = {
   ...models,
-  $transaction: <T>(fn: (tx: typeof models) => Promise<T>) => fn(models),
+  $transaction: <T>(fn: (tx: object) => Promise<T>) => fn({ ...models, $queryRaw: lockedOwners }),
 };
 
 export function resetFakeDb(): void {
   for (const m of [
     customer,
+    adminUser,
+    adminSession,
+    adminLoginCode,
+    adminPasswordToken,
+    adminNotification,
     otpCode,
     refreshToken,
     passwordResetToken,

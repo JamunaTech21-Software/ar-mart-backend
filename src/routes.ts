@@ -1,5 +1,6 @@
 import { Router } from 'express';
 
+import { adminRouter } from './modules/admin/admin.routes.js';
 import { accountRouter } from './modules/account/account.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { cartRouter } from './modules/cart/cart.routes.js';
@@ -37,3 +38,4 @@ apiRouter.use(reviewsRouter);
 apiRouter.use(cartRouter);
 apiRouter.use(checkoutRouter);
 apiRouter.use(ordersRouter);
+apiRouter.use(adminRouter);
