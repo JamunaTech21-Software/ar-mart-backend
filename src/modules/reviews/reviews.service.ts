@@ -1,10 +1,11 @@
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { conflict } from '../../lib/http/errors.js';
 import { activeCustomer } from '../account/profile.service.js';
+import { notifyNewReview } from '../admin/notifications.events.js';
 import { findShowableProductId } from '../catalog/product-detail.service.js';
 import type { WriteReviewInput, WrittenReview } from './reviews.schemas.js';
 
-type Db = Pick<PrismaClient, 'customer' | 'product' | 'review'>;
+type Db = Pick<PrismaClient, 'customer' | 'product' | 'review' | '$transaction'>;
 const ALREADY = 'You have already reviewed this product';
 const isDuplicate = (error: unknown) => (error as { code?: unknown } | null)?.code === 'P2002';
 
@@ -25,15 +26,19 @@ export async function writeReview(
     throw conflict(ALREADY);
   }
   try {
-    const r = await db.review.create({
-      data: {
-        productId,
-        customerId,
-        rating: input.rating,
-        body: input.body,
-        authorName: customer.name,
-        status: 'PENDING',
-      },
+    const r = await db.$transaction(async (tx) => {
+      const review = await tx.review.create({
+        data: {
+          productId,
+          customerId,
+          rating: input.rating,
+          body: input.body,
+          authorName: customer.name,
+          status: 'PENDING',
+        },
+      });
+      await notifyNewReview(tx, review.id);
+      return review;
     });
     return {
       id: r.id,

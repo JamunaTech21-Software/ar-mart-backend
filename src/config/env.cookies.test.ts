@@ -12,19 +12,28 @@ const base = {
 
 describe('cookie settings', () => {
   it('SameSite=Lax by default; Secure only in production', () => {
-    expect(parseConfig(base).cookies).toEqual({ secure: false, sameSite: 'lax' });
+    expect(parseConfig(base).cookies).toEqual({
+      secure: false,
+      sameSite: 'lax',
+      adminSameSite: 'strict',
+    });
     const production = {
       ...base,
       NODE_ENV: 'production',
       ALLOW_MOCK_MESSAGES_IN_PRODUCTION: 'true',
     };
-    expect(parseConfig(production).cookies).toEqual({ secure: true, sameSite: 'lax' });
+    expect(parseConfig(production).cookies).toEqual({
+      secure: true,
+      sameSite: 'lax',
+      adminSameSite: 'strict',
+    });
   });
 
   it('CROSS_SITE_COOKIES=true → SameSite=None, always Secure', () => {
     expect(parseConfig({ ...base, CROSS_SITE_COOKIES: 'true' }).cookies).toEqual({
       secure: true,
       sameSite: 'none',
+      adminSameSite: 'none',
     });
   });
 });

@@ -11,7 +11,7 @@ registry.registerPath({
   description:
     'Uploads 1–10 images (JPG, PNG or WebP, each up to MAX_UPLOAD_MB, 10 MB by default). The type is checked ' +
     'from the file contents, not the name. Returns the stored path (save it in the database) and public URL. ' +
-    'Admin-only: refused in production until admin sign-in exists (Phase 5).',
+    'Needs a signed-in staff member (admin cookies, see Admin).',
   request: {
     query: UploadQuerySchema,
     body: { content: { 'multipart/form-data': { schema: UploadBodySchema } } },
@@ -21,6 +21,6 @@ registry.registerPath({
       description: 'Images stored',
       content: { 'application/json': { schema: successResponse(z.array(StoredFileSchema)) } },
     },
-    ...errorResponses(400, 403, 413, 415, 429),
+    ...errorResponses(400, 401, 403, 413, 415, 429),
   },
 });

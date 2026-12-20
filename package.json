@@ -26,7 +26,8 @@
     "db:reset": "prisma migrate reset",
     "db:studio": "prisma studio",
     "db:seed": "tsx src/db/seed/index.ts",
-    "seed": "npm run db:seed"
+    "seed": "npm run db:seed",
+    "admin:create-owner": "tsx src/cli/create-owner.ts"
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^9.2.0",

@@ -5,22 +5,11 @@ import { config } from '../../config/env.js';
 import { AppError, ErrorCode, validationError } from '../../lib/http/errors.js';
 import { sendCreated } from '../../lib/http/response.js';
 import { parseRequest } from '../../lib/http/validate.js';
+import { requireStaff } from '../admin/admin.middleware.js';
 import { maxSizeLabel, saveImage } from './storage.service.js';
 import { MAX_FILES_PER_REQUEST, UploadQuerySchema } from './uploads.schemas.js';
 
 export const uploadsRouter = Router();
-
-/**
- * Admin-only feature. Admin sign-in arrives in Phase 5; until then uploads are refused in
- * production so nobody can fill the server's disk. Locally (development) they work for testing.
- */
-const uploadsAllowed: RequestHandler = (_req, _res, next) => {
-  if (config.isProduction) {
-    next(new AppError(403, ErrorCode.FORBIDDEN, 'Uploads require an admin account'));
-    return;
-  }
-  next();
-};
 
 const parseMultipart = multer({
   storage: multer.memoryStorage(),
@@ -62,8 +51,8 @@ const multipart: RequestHandler = (req, res, next) => {
   });
 };
 
-/** POST /api/v1/uploads/images?folder=products — multipart field "files" (1–10 images). */
-uploadsRouter.post('/uploads/images', uploadsAllowed, multipart, async (req, res) => {
+/** POST /api/v1/uploads/images?folder=products — multipart field "files" (1–10 images). Staff only. */
+uploadsRouter.post('/uploads/images', requireStaff, multipart, async (req, res) => {
   const { query } = parseRequest(req, { query: UploadQuerySchema });
   const files = Array.isArray(req.files) ? req.files : [];
   if (files.length === 0) {
