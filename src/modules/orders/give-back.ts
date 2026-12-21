@@ -32,3 +32,22 @@ export async function giveBack(tx: Prisma.TransactionClient, orderId: number): P
       SET usedCount = GREATEST(CAST(usedCount AS SIGNED) - 1, 0) WHERE id = ${use.couponId}`;
   }
 }
+
+/**
+ * Puts the items of a returned order back into stock: the units it took, in the same lock order.
+ * Call it once, in the transaction that moves the order to RETURNED. Sizes deleted since are skipped.
+ */
+export async function restock(tx: Prisma.TransactionClient, orderId: number): Promise<void> {
+  const items = await tx.orderItem.findMany({
+    where: { orderId, stockTaken: { gt: 0 }, variantId: { not: null } },
+    orderBy: { variantId: 'asc' },
+    select: { variantId: true, stockTaken: true },
+  });
+  for (const i of items) {
+    if (i.variantId === null) continue;
+    await tx.productVariant.updateMany({
+      where: { id: i.variantId },
+      data: { stock: { increment: i.stockTaken } },
+    });
+  }
+}

@@ -7,7 +7,8 @@ import { SAMPLE_CUSTOMER } from './customers.js';
 import { tk } from './util.js';
 
 /**
- * Sample orders from the track order page (PDF 07: #AR-10480) and Rahima's order history (PDF 09).
+ * Sample orders from the track order page (PDF 07: #AR-10480), Rahima's order history (PDF 09) and
+ * the admin's order list (PDF 13).
  * Development only. They took no stock and used no coupon, so shop numbers stay as they are.
  * Because the ids are set by hand, the next order placed on the site is AR-10483.
  */
@@ -18,6 +19,8 @@ interface SampleOrder {
   name: string;
   phone: string;
   thana: string;
+  /** Dhaka if left out; any other district is "Outside Dhaka". */
+  district?: string;
   addressLine: string;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
@@ -25,7 +28,10 @@ interface SampleOrder {
   lines: [string, number, number][];
   coupon?: { code: string; discount: number };
   delivery: number;
-  history: ['PENDING' | 'CONFIRMED' | 'PACKED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED', string][];
+  history: [
+    'PENDING' | 'CONFIRMED' | 'PACKED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED' | 'RETURNED',
+    string,
+  ][];
   courier?: { name: string; trackingCode: string };
 }
 
@@ -89,6 +95,110 @@ const SAMPLE_ORDERS: SampleOrder[] = [
     courier: { name: 'Delivery partner', trackingCode: 'CN-86904' },
   },
   {
+    id: 475,
+    name: 'Rakib Hossain',
+    phone: '01912000475',
+    thana: 'Gulshan',
+    addressLine: 'Block C, Bashundhara',
+    paymentMethod: 'NAGAD',
+    paymentStatus: 'REFUNDED',
+    lines: [
+      ['AM-SP-003', 260, 1],
+      ['AM-TD-001', 260, 1],
+    ],
+    delivery: 60,
+    history: [
+      ['PENDING', '12-08T18:44'],
+      ['CONFIRMED', '12-08T19:10'],
+      ['SHIPPED', '12-09T10:00'],
+      ['RETURNED', '12-10T12:30'],
+    ],
+    courier: { name: 'Delivery partner', trackingCode: 'CN-88102' },
+  },
+  {
+    id: 476,
+    name: 'Ayesha Siddika',
+    phone: '01912000476',
+    district: 'Cumilla',
+    thana: 'Adarsha Sadar',
+    addressLine: 'Kandirpar',
+    paymentMethod: 'BKASH',
+    paymentStatus: 'PAID',
+    lines: [
+      ['AM-CB-001', 520, 1],
+      ['AM-SP-004', 320, 1],
+      ['AM-SP-003', 260, 1],
+      ['AM-SP-001', 180, 1],
+      ['AM-SP-002', 140, 1],
+      ['AM-SP-009', 120, 1],
+    ],
+    delivery: 0,
+    history: [
+      ['PENDING', '12-09T13:15'],
+      ['CONFIRMED', '12-09T13:30'],
+      ['PACKED', '12-09T15:00'],
+      ['SHIPPED', '12-09T17:00'],
+      ['DELIVERED', '12-11T12:40'],
+    ],
+    courier: { name: 'Delivery partner', trackingCode: 'CN-88140' },
+  },
+  {
+    id: 477,
+    name: 'Sabbir Ahmed',
+    phone: '01912000477',
+    district: 'Sylhet',
+    thana: 'Sylhet Sadar',
+    addressLine: 'Zindabazar',
+    paymentMethod: 'COD',
+    paymentStatus: 'UNPAID',
+    lines: [
+      ['AM-SP-002', 140, 1],
+      ['AM-SP-008', 140, 1],
+    ],
+    delivery: 120,
+    history: [
+      ['PENDING', '12-09T17:02'],
+      ['CANCELLED', '12-09T18:20'],
+    ],
+  },
+  {
+    id: 478,
+    name: 'Farzana Islam',
+    phone: '01912000478',
+    thana: 'Uttara',
+    addressLine: 'House 21, Road 11, Sector 7',
+    paymentMethod: 'CARD',
+    paymentStatus: 'PAID',
+    lines: [
+      ['AM-SP-004', 320, 1],
+      ['AM-SP-003', 260, 1],
+      ['AM-SP-001', 180, 1],
+      ['AM-RL-001', 160, 1],
+    ],
+    delivery: 60,
+    history: [
+      ['PENDING', '12-09T19:30'],
+      ['CONFIRMED', '12-09T19:45'],
+      ['PACKED', '12-10T09:30'],
+      ['SHIPPED', '12-10T10:30'],
+      ['DELIVERED', '12-10T17:10'],
+    ],
+    courier: { name: 'Delivery partner', trackingCode: 'CN-88177' },
+  },
+  {
+    id: 479,
+    name: 'Mahmudul Karim',
+    phone: '01912000479',
+    district: 'Chattogram',
+    thana: 'Hathazari',
+    addressLine: 'College Road',
+    paymentMethod: 'COD',
+    paymentStatus: 'UNPAID',
+    lines: [['AM-WS-001', 200, 1]],
+    delivery: 120,
+    history: [['PENDING', '12-10T09:48']],
+  },
+  {
     id: 480,
     name: 'Nusrat Jahan',
     phone: '01812345678',
@@ -111,6 +221,25 @@ const SAMPLE_ORDERS: SampleOrder[] = [
     courier: { name: 'Delivery partner', trackingCode: 'CN-88213' },
   },
   {
+    id: 481,
+    name: 'Tanvir Hasan',
+    phone: '01912000481',
+    district: 'Feni',
+    thana: 'Feni Sadar',
+    addressLine: 'Trunk Road',
+    paymentMethod: 'COD',
+    paymentStatus: 'UNPAID',
+    lines: [
+      ['AM-SP-003', 260, 1],
+      ['AM-SP-001-100', 80, 1],
+    ],
+    delivery: 120,
+    history: [
+      ['PENDING', '12-10T14:40'],
+      ['CONFIRMED', '12-10T14:55'],
+    ],
+  },
+  {
     ...RAHIMA,
     id: 482,
     paymentStatus: 'UNPAID',
@@ -130,12 +259,15 @@ export async function seedSampleOrders(prisma: PrismaClient): Promise<void> {
     where: { phone: SAMPLE_CUSTOMER.phone },
     select: { id: true },
   });
-  const zone = await prisma.deliveryZone.findFirstOrThrow({ where: { nameEn: 'Inside Dhaka' } });
-  const district = await prisma.district.findFirstOrThrow({ where: { nameEn: 'Dhaka' } });
   let added = 0;
   for (const o of SAMPLE_ORDERS) {
     // Already there, or a real order on this machine has the number.
     if (await prisma.order.findUnique({ where: { id: o.id }, select: { id: true } })) continue;
+    const nameEn = o.district ?? 'Dhaka';
+    const district = await prisma.district.findFirstOrThrow({ where: { nameEn } });
+    const zone = await prisma.deliveryZone.findFirstOrThrow({
+      where: { nameEn: nameEn === 'Dhaka' ? 'Inside Dhaka' : 'Outside Dhaka' },
+    });
     const thana = await prisma.thana.findFirstOrThrow({
       where: { districtId: district.id, nameEn: o.thana },
     });
@@ -197,6 +329,7 @@ export async function seedSampleOrders(prisma: PrismaClient): Promise<void> {
         courierName: o.courier?.name ?? null,
         trackingCode: o.courier?.trackingCode ?? null,
         createdAt: at(placedAt),
+        receivedAt: at(placedAt),
         items: { create: items },
         history: { create: o.history.map(([status, time]) => ({ status, createdAt: at(time) })) },
       },

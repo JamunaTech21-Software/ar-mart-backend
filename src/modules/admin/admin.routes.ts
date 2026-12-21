@@ -8,6 +8,9 @@ import { prisma } from '../../lib/prisma.js';
 import { adminProductsCsvRouter } from '../catalog/admin-products-csv.routes.js';
 import { adminProductsRouter } from '../catalog/admin-products.routes.js';
 import { adminCategoriesRouter } from '../catalog/admin-categories.routes.js';
+import { consignmentsRouter } from '../orders/consignments.routes.js';
+import { manualOrdersRouter } from '../orders/manual-orders.routes.js';
+import { adminOrdersRouter } from '../orders/admin-orders.routes.js';
 import {
   AdminChangePasswordBody,
   AdminForgotPasswordBody,
@@ -125,3 +128,6 @@ adminRouter.use('/admin', staffRouter);
 adminRouter.use('/admin', adminCategoriesRouter);
 adminRouter.use('/admin', adminProductsCsvRouter); // before /products/:id
 adminRouter.use('/admin', adminProductsRouter);
+adminRouter.use('/admin', adminOrdersRouter);
+adminRouter.use('/admin', consignmentsRouter);
+adminRouter.use('/admin', manualOrdersRouter);

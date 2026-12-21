@@ -83,6 +83,10 @@ export const fakeCheckoutRepo: CheckoutRepository = {
     ),
   findByOrderNo: (_db, orderNo) =>
     Promise.resolve(checkoutState.orders.find((o) => o.row.orderNo === orderNo)?.row ?? null),
+  findByOrderNos: (_db, orderNos) =>
+    Promise.resolve(
+      checkoutState.orders.map((o) => o.row).filter((r) => orderNos.includes(r.orderNo ?? '')),
+    ),
   placeOrder: (_db, o) => {
     if (checkoutState.failNext) {
       const reason = checkoutState.failNext;
@@ -94,7 +98,7 @@ export const fakeCheckoutRepo: CheckoutRepository = {
     // Like the real transaction: the cart is emptied and its coupon taken off.
     cartState.items = cartState.items.filter((i) => i.cartId !== o.cartId);
     const cart = cartState.carts.find((c) => c.id === o.cartId);
-    if (cart) cart.couponId = null;
+    if (cart) cart.couponId = null; // (no cart: entered by staff)
     return Promise.resolve(row);
   },
 };
@@ -138,4 +142,5 @@ export const fakeOrdersRepo: OrdersRepository = {
     row.history.push({ status: c.to, createdAt: new Date() });
     return Promise.resolve(true);
   },
+  changeParcel: () => Promise.reject(new Error('not used here')),
 };

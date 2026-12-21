@@ -1,14 +1,14 @@
 import type { Request } from 'express';
 
 import { config } from '../../config/env.js';
-import type { PaymentMethod, PrismaClient } from '../../generated/prisma/client.js';
+import type { DeliveryZone, PaymentMethod, PrismaClient } from '../../generated/prisma/client.js';
 import { AppError, badRequest, conflict, ErrorCode, notFound } from '../../lib/http/errors.js';
 import { logger } from '../../lib/logger.js';
 import { toTaka } from '../../lib/money.js';
 import { keyedHash } from '../../lib/secure-token.js';
 import { checkPlace, createAddress } from '../account/addresses.service.js';
 import { cartRepository } from '../cart/cart.repository.js';
-import { computeCart, findCart } from '../cart/cart.service.js';
+import { type BuiltLine, computeCart, findCart } from '../cart/cart.service.js';
 import { loadLocations, type Locations } from '../locations/locations.service.js';
 import { sendSms } from '../messaging/sms.service.js';
 import { cardGateway } from '../payments/card-gateway.js';
@@ -18,6 +18,7 @@ import { publicUrlFor } from '../uploads/storage.service.js';
 import {
   checkoutRepository as repo,
   type NewOrder,
+  type NewOrderLine,
   OrderConflict,
   type OrderRow,
 } from './checkout.repository.js';
@@ -30,7 +31,7 @@ type Db = PrismaClient;
 const canTake = (method: PaymentMethod) =>
   method === 'COD' || (method === 'CARD' && cardGateway() !== null);
 
-const zoneDto = (z: {
+export const zoneDto = (z: {
   id: number;
   nameBn: string;
   nameEn: string;
@@ -87,6 +88,8 @@ export async function checkoutQuote(db: Db, req: Request, thanaId: number) {
 
 const tokenFor = (checkoutId: string) =>
   keyedHash(config.jwt.refreshSecret, `confirm:${checkoutId}`);
+export const confirmationHashFor = (checkoutId: string) =>
+  hashConfirmationToken(tokenFor(checkoutId));
 export const hashConfirmationToken = (token: string) =>
   keyedHash(config.jwt.refreshSecret, `confirm-token:${token}`);
 
@@ -139,6 +142,34 @@ export function toOrderDto(loc: Locations, o: OrderRow): OrderDto {
 
 const fail = (status: number, code: ErrorCode, message: string, details?: unknown) =>
   new AppError(status, code, message, details);
+
+/** The zone as it is copied onto the order. */
+export const zoneSnapshot = (z: DeliveryZone): NewOrder['zone'] => ({
+  id: z.id,
+  nameBn: z.nameBn,
+  nameEn: z.nameEn,
+  etaBn: z.etaBn,
+  etaEn: z.etaEn,
+  etaDays: z.etaDays,
+});
+
+/** Names, prices and images as they are now, copied onto the order. */
+export const orderLines = (lines: readonly BuiltLine[]): NewOrderLine[] =>
+  lines.map((l) => ({
+    productId: l.row.variant.product.id,
+    variantId: l.row.variant.id,
+    flashSaleItemId: l.flashSaleItemId,
+    productNameBn: l.row.variant.product.nameBn,
+    productNameEn: l.row.variant.product.nameEn,
+    variantLabelBn: l.row.variant.labelBn,
+    variantLabelEn: l.row.variant.labelEn,
+    sku: l.row.variant.sku,
+    imagePath: l.row.variant.product.images[0]?.path ?? null,
+    unitPrice: l.unitPrice,
+    compareAtPrice: l.compareAtPrice,
+    quantity: l.quantity,
+    isPreorder: l.dto.isPreorder,
+  }));
 
 export interface PlacedOrder {
   order: OrderDto;
@@ -294,7 +325,7 @@ export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Pr
 
   const order: NewOrder = {
     checkoutId: input.checkoutId,
-    confirmationTokenHash: hashConfirmationToken(tokenFor(input.checkoutId)),
+    confirmationTokenHash: confirmationHashFor(input.checkoutId),
     customerId: req.customerId ?? null,
     name: input.name,
     phone: input.phone,
@@ -303,14 +334,7 @@ export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Pr
     districtId: place.districtId,
     thanaId: place.thanaId,
     addressLine: place.addressLine,
-    zone: {
-      id: zone.id,
-      nameBn: zone.nameBn,
-      nameEn: zone.nameEn,
-      etaBn: zone.etaBn,
-      etaEn: zone.etaEn,
-      etaDays: zone.etaDays,
-    },
+    zone: zoneSnapshot(zone),
     subtotal: c.summary.subtotal,
     discount: c.summary.discount,
     deliveryCharge: c.summary.deliveryCharge ?? zone.charge,
@@ -323,21 +347,8 @@ export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Pr
     note: input.note === undefined || input.note === '' ? null : input.note,
     ip: req.ip ?? null,
     cartId: cart.id,
-    lines: c.lines.map((l) => ({
-      productId: l.row.variant.product.id,
-      variantId: l.row.variant.id,
-      flashSaleItemId: l.flashSaleItemId,
-      productNameBn: l.row.variant.product.nameBn,
-      productNameEn: l.row.variant.product.nameEn,
-      variantLabelBn: l.row.variant.labelBn,
-      variantLabelEn: l.row.variant.labelEn,
-      sku: l.row.variant.sku,
-      imagePath: l.row.variant.product.images[0]?.path ?? null,
-      unitPrice: l.unitPrice,
-      compareAtPrice: l.compareAtPrice,
-      quantity: l.quantity,
-      isPreorder: l.dto.isPreorder,
-    })),
+    adminUserId: null,
+    lines: orderLines(c.lines),
   };
 
   let row: OrderRow | null;

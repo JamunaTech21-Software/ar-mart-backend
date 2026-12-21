@@ -3,6 +3,8 @@
  * (18000 → 180, 18050 → 180.5). The currency is always BDT.
  */
 export const toTaka = (poisha: number): number => poisha / 100;
+/** Taka from a form (at most two decimals) as poisha. */
+export const toPoisha = (taka: number): number => Math.round(taka * 100);
 
 /** Discount badge (-14%): whole percent off, or null when there is no real discount. */
 export function discountPercent(price: number, compareAtPrice: number | null): number | null {

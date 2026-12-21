@@ -4,6 +4,7 @@ import {
   type CardGateway,
   type CardIntent,
   createStripeGateway,
+  RefundRefused,
 } from '../modules/payments/card-gateway.js';
 import type { PaymentsRepository } from '../modules/payments/payments.repository.js';
 import { checkoutState } from './fake-checkout-repo.js';
@@ -26,6 +27,8 @@ export const stripeState = {
   saved: new Map<string, number>(),
   events: new Set<string>(),
   cancelled: [] as number[],
+  refunded: new Set<string>(),
+  refuseRefund: false,
 };
 export function resetFakeStripe(): void {
   stripeState.configured = true;
@@ -34,6 +37,8 @@ export function resetFakeStripe(): void {
   stripeState.saved.clear();
   stripeState.events.clear();
   stripeState.cancelled = [];
+  stripeState.refunded.clear();
+  stripeState.refuseRefund = false;
 }
 
 const up = () => {
@@ -72,6 +77,14 @@ const gateway: CardGateway = {
       const intent = find(id);
       if (intent.status === 'open') intent.status = 'canceled';
       return { ...intent };
+    }),
+  refund: (id) =>
+    Promise.resolve().then(() => {
+      up();
+      if (stripeState.refuseRefund) throw new RefundRefused('Insufficient balance');
+      if (stripeState.refunded.has(id)) return null;
+      stripeState.refunded.add(id);
+      return `re_${id}`;
     }),
   readEvent: (body, signature) => real.readEvent(body, signature),
 };
@@ -147,6 +160,12 @@ export const fakePaymentsRepo: PaymentsRepository = {
     const order = byCheckout(intent.checkoutId);
     if (!seen(event) && order?.status === 'AWAITING_PAYMENT') order.paymentStatus = 'FAILED';
     return Promise.resolve();
+  },
+  refundFailed: (_db, intentId, event) => {
+    const order = byId(stripeState.saved.get(intentId) ?? -1);
+    if (seen(event) || order?.paymentStatus !== 'REFUNDED') return Promise.resolve(null);
+    order.paymentStatus = 'PAID';
+    return Promise.resolve(order.orderNo);
   },
   orderIdByCheckoutId: (_db, checkoutId) => Promise.resolve(byCheckout(checkoutId)?.id ?? null),
   overdue: (_db, now) =>

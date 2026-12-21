@@ -54,7 +54,7 @@ the announcement bar, home section content and 3 testimonials.
 - Loading is safe to repeat: missing rows are added, existing ones (and your edits) are kept. The flash sale and hero
   schedule are moved relative to today on every run, so there is always a running sale.
 - A sample customer for the sign-in and account pages: **Rahima Akter**, phone `01712345678`, email `rahima@example.com`, password `armart-demo-123`.
-- Sample orders: track **#AR-10480** with phone `01812345678` (on its way); Rahima has AR-10482, AR-10351, AR-10210 and AR-10102. The next order you place is AR-10483.
+- Sample orders: track **#AR-10480** with phone `01812345678` (on its way); Rahima has AR-10482, AR-10351, AR-10210 and AR-10102. AR-10475 to AR-10482 are the rows of the admin's order list (PDF 13). The next order you place is AR-10483.
 - Two sample staff accounts for the admin panel: **owner@example.com** (owner) and **manager@example.com** (store manager), both with password `armart-demo-123`. The sign-in code is in the API log, like every SMS.
 - Sample data is **never loaded in production**, even if the seed is run there.
 
@@ -89,7 +89,7 @@ docker compose down                        # stop and remove containers (data is
 Optional: without Stripe keys everything else works and Card is shown as "coming soon". To try it (test mode, no real money):
 
 1. Put `STRIPE_SECRET_KEY` (`sk_test_…`) and `STRIPE_PUBLISHABLE_KEY` (`pk_test_…`) from <https://dashboard.stripe.com/test/apikeys> in `.env`.
-2. Install the [Stripe CLI](https://docs.stripe.com/stripe-cli), then keep this running: `stripe listen --events payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled --forward-to localhost:4100/api/v1/payments/stripe/webhook`
+2. Install the [Stripe CLI](https://docs.stripe.com/stripe-cli), then keep this running: `stripe listen --events payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,refund.failed --forward-to localhost:4100/api/v1/payments/stripe/webhook`
 3. Put the `whsec_…` it prints in `STRIPE_WEBHOOK_SECRET`, then `docker compose up -d`.
 
 Test cards (any future date, any CVC): `4242 4242 4242 4242` works, `4000 0000 0000 9995` is declined, `4000 0025 0000 3155` asks for 3-D Secure.
