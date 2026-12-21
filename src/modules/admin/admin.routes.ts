@@ -50,18 +50,24 @@ const failed = { onlyFailed: true };
 // ---- Sign-in: the only admin routes that work without a login ----
 const authRouter = Router();
 
-/** POST /admin/auth/login — step 1: email and password; sends the SMS code (PDF 11). */
+/** POST /admin/auth/login — email and password; signs in, or sends the SMS code when that is on (PDF 11). */
 authRouter.post(
   '/login',
   limit(50, 15 * MIN, ipKey, failed),
   limit(10, 15 * MIN, emailKey, failed),
   async (req, res) => {
     const { body } = parseRequest(req, { body: AdminLoginBody });
-    sendOk(res, await startAdminLogin(prisma, body));
+    const { admin, challenge } = await startAdminLogin(prisma, body);
+    if (challenge) {
+      sendOk(res, { signedIn: false, ...challenge });
+      return;
+    }
+    await startAdminSession(prisma, req, res, admin.id, body.remember);
+    sendOk(res, { signedIn: true, admin: toAdminMe(admin) });
   },
 );
 
-/** POST /admin/auth/verify — step 2: the code; signs in. */
+/** POST /admin/auth/verify — step 2 when the SMS code is on; signs in. */
 authRouter.post('/verify', limit(30, 15 * MIN, ipKey, failed), async (req, res) => {
   const { body } = parseRequest(req, { body: AdminVerifyBody });
   const { admin, remember } = await finishAdminLogin(prisma, body);

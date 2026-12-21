@@ -73,7 +73,7 @@ export function clearAdminCookies(res: Response): void {
   res.clearCookie(ADMIN_REFRESH_COOKIE, { ...baseCookie(), path: REFRESH_PATH });
 }
 
-/** After the SMS code: a new session on this device. */
+/** After signing in: a new session on this device. */
 export async function startAdminSession(
   db: Db,
   req: Request,

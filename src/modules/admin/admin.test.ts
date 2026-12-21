@@ -2,6 +2,7 @@ import express from 'express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as EnvModule from '../../config/env.js';
 import { createApp } from '../../app.js';
 import { openApiDocument } from '../../docs/openapi.js';
 import { errorHandler } from '../../middleware/error-handler.js';
@@ -16,6 +17,16 @@ vi.mock('../../lib/logger.js', () => import('../../test/logger-mock.js'));
 vi.mock('../../lib/prisma.js', async () => ({
   prisma: (await import('../../test/fake-auth-db.js')).fakeDb,
 }));
+
+/** Most tests here use the SMS code; "email and password only" switches it off, as by default. */
+const setting = vi.hoisted(() => ({ adminSmsCode: true }));
+vi.mock('../../config/env.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof EnvModule>();
+  const config = Object.create(actual.config, {
+    adminSmsCode: { get: () => setting.adminSmsCode },
+  }) as typeof actual.config;
+  return { ...actual, config };
+});
 
 const app = createApp({ trustProxy: 1, rateLimit: { windowMs: 60_000, max: 10_000 } });
 let ipCounter = 0;
@@ -57,6 +68,7 @@ async function signIn(who = OWNER, remember = false) {
 }
 
 beforeEach(async () => {
+  setting.adminSmsCode = true;
   resetFakeDb();
   logLines.length = 0;
   ip = `10.5.0.${String(++ipCounter)}`;
@@ -87,12 +99,58 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('admin sign-in (PDF 11)', () => {
+describe('admin sign-in with email and password only (the default)', () => {
+  beforeEach(() => {
+    setting.adminSmsCode = false;
+  });
+
+  it('is the default setting', async () => {
+    const { parseConfig } = await vi.importActual<typeof EnvModule>('../../config/env.js');
+    expect(parseConfig(process.env).adminSmsCode).toBe(false);
+    expect(parseConfig({ ...process.env, ADMIN_SMS_CODE: 'true' }).adminSmsCode).toBe(true);
+    expect(() => parseConfig({ ...process.env, ADMIN_SMS_CODE: 'yes' })).toThrow('ADMIN_SMS_CODE');
+  });
+
+  it('signs in at once and sends no SMS', async () => {
+    const a = browser();
+    const res = await post(a, '/auth/login', { ...OWNER, remember: true });
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    expect(res.body.data).toMatchObject({
+      signedIn: true,
+      admin: { name: 'Boss', email: OWNER.email, role: 'OWNER' },
+    });
+    expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|argon2/);
+    expect(cookie(res, 'am_admin_access')).toMatch(/Max-Age=2592000.*HttpOnly; SameSite=Strict/);
+    expect((await me(a)).body.data.email).toBe(OWNER.email);
+    expect(fakeDb.adminUser.rows()[0]?.lastLoginAt).toBeInstanceOf(Date);
+    expect(logLines.filter((l) => l.sms)).toHaveLength(0);
+    expect(fakeDb.adminLoginCode.rows()).toHaveLength(0);
+
+    const short = await post(browser(), '/auth/login', OWNER);
+    expect(cookies(short).join()).not.toMatch(/Max-Age|Expires/);
+  });
+
+  it('wrong password and deactivated accounts get no cookies; 10 failed tries → 429', async () => {
+    const wrong = await post(browser(), '/auth/login', { ...OWNER, password: 'not-the-one' });
+    expect([wrong.status, cookies(wrong)]).toEqual([401, []]);
+    await fakeDb.adminUser.update({ where: { email: MANAGER.email }, data: { isActive: false } });
+    const blocked = await post(browser(), '/auth/login', MANAGER);
+    expect([blocked.status, cookies(blocked)]).toEqual([403, []]);
+    for (let i = 0; i < 9; i++)
+      await post(browser(), '/auth/login', { ...OWNER, password: 'not-the-one' });
+    const limited = await post(browser(), '/auth/login', OWNER);
+    expect([limited.status, cookies(limited)]).toEqual([429, []]);
+  });
+});
+
+describe('admin sign-in with the SMS code (PDF 11)', () => {
   it('password sends a code and signs nobody in; the code signs in', async () => {
     const a = browser();
     const step1 = await post(a, '/auth/login', { ...OWNER, email: ' BOSS@armart.com'.trim() });
     expect(step1.status).toBe(200);
     expect(step1.body.data).toEqual({
+      signedIn: false,
       challengeId: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
       phoneHint: '017•••••678',
       expiresAt: '2026-12-19T08:05:00.000Z',

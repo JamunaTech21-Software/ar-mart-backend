@@ -62,6 +62,16 @@ export const AdminMeSchema = z
   })
   .meta({ id: 'AdminMe', description: 'The signed-in staff member' });
 
+export const AdminLoginSchema = z
+  .discriminatedUnion('signedIn', [
+    z.object({ signedIn: z.literal(true), admin: AdminMeSchema }),
+    AdminChallengeSchema.extend({ signedIn: z.literal(false) }).meta({
+      id: 'AdminLoginCodeSent',
+      description: 'Only when the SMS code is switched on: continue with /admin/auth/verify',
+    }),
+  ])
+  .meta({ id: 'AdminLogin' });
+
 export const toAdminMe = (a: {
   id: number;
   name: string;

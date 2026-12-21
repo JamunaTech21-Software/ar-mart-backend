@@ -85,6 +85,12 @@ const schema = z
       .enum(['true', 'false'], { error: 'must be true or false' })
       .default('false')
       .transform((value) => value === 'true'),
+    // Admin sign-in: false = email and password; true = also a code by SMS. Switch it on only with a real
+    // SMS provider, otherwise staff cannot read their code.
+    ADMIN_SMS_CODE: z
+      .enum(['true', 'false'], { error: 'must be true or false' })
+      .default('false')
+      .transform((value) => value === 'true'),
     // Storefront address for links in messages (password reset). Defaults to the first CORS origin.
     STOREFRONT_URL: z.url({ error: 'must be a full URL, e.g. https://armart.com' }).optional(),
 
@@ -218,6 +224,8 @@ function build(env: z.infer<typeof schema>) {
           }
         : null,
     sms: { provider: env.SMS_PROVIDER },
+    /** Staff also need a code by SMS to sign in. */
+    adminSmsCode: env.ADMIN_SMS_CODE,
     /** Mock SMS / email are allowed (always outside production). */
     mockMessagesAllowed: env.NODE_ENV !== 'production' || env.ALLOW_MOCK_MESSAGES_IN_PRODUCTION,
     storefrontUrl: (env.STOREFRONT_URL ?? env.CORS_ORIGINS[0] ?? 'http://localhost:3000').replace(
