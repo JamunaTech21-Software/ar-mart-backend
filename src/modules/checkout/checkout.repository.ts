@@ -55,7 +55,10 @@ export interface NewOrder {
   paymentDueAt: Date | null;
   note: string | null;
   ip: string | null;
-  cartId: number;
+  /** The cart it came from (emptied); null for orders entered by staff. */
+  cartId: number | null;
+  /** The staff member who entered it for a phone customer; null = placed in the shop. */
+  adminUserId: number | null;
   lines: NewOrderLine[];
 }
 
@@ -140,6 +143,9 @@ export const checkoutRepository = {
   findByOrderNo: (db: Db, orderNo: string): Promise<OrderRow | null> =>
     db.order.findUnique({ where: { orderNo }, select: ORDER_SELECT }),
 
+  findByOrderNos: (db: Db, orderNos: readonly string[]): Promise<OrderRow[]> =>
+    db.order.findMany({ where: { orderNo: { in: [...orderNos] } }, select: ORDER_SELECT }),
+
   /**
    * One transaction: take stock (conditional, so the last unit can't be sold twice), count flash-sale
    * units, use the coupon (usage limit and one use per phone), write the order with its items and
@@ -211,6 +217,7 @@ export const checkoutRepository = {
             couponCode: o.coupon?.code ?? null,
             paymentMethod: o.paymentMethod,
             status: o.status,
+            receivedAt: o.status === 'AWAITING_PAYMENT' ? null : new Date(),
             paymentDueAt: o.paymentDueAt,
             note: o.note,
             ip: o.ip,
@@ -233,7 +240,19 @@ export const checkoutRepository = {
                 stockTaken: taken.get(l) ?? l.quantity,
               })),
             },
-            history: { create: { status: o.status, note: 'Order placed' } },
+            history: {
+              create: [
+                {
+                  status: o.status === 'CONFIRMED' ? 'PENDING' : o.status,
+                  note: 'Order placed',
+                  adminUserId: o.adminUserId,
+                },
+                // Staff confirmed it on the phone while entering it.
+                ...(o.status === 'CONFIRMED'
+                  ? [{ status: o.status, adminUserId: o.adminUserId }]
+                  : []),
+              ],
+            },
           },
           select: { id: true },
         });
@@ -258,11 +277,13 @@ export const checkoutRepository = {
           created.id,
           lines.map((l) => ({ variantId: l.variantId, taken: taken.get(l) ?? l.quantity })),
         );
-        await tx.cartItem.deleteMany({ where: { cartId: o.cartId } });
-        await tx.cart.update({
-          where: { id: o.cartId },
-          data: { couponId: null, updatedAt: new Date() },
-        });
+        if (o.cartId !== null) {
+          await tx.cartItem.deleteMany({ where: { cartId: o.cartId } });
+          await tx.cart.update({
+            where: { id: o.cartId },
+            data: { couponId: null, updatedAt: new Date() },
+          });
+        }
         return tx.order.findUniqueOrThrow({ where: { id: created.id }, select: ORDER_SELECT });
       });
     } catch (e) {

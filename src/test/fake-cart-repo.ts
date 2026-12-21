@@ -98,6 +98,8 @@ export const fakeCartRepo: CartRepository = {
         .map((i) => ({ id: i.id, quantity: i.quantity, variant: variantOf(i.variantId) })),
     ),
   variant: (_db, variantId) => Promise.resolve(cartState.variants.get(variantId) ?? null),
+  variants: (_db, ids) =>
+    Promise.resolve([...cartState.variants.values()].filter((v) => ids.includes(v.id))),
   item: (_db, cartId, itemId) =>
     Promise.resolve(
       cartState.items.find((i) => i.id === itemId && i.cartId === cartId) ?? null,

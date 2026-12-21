@@ -1,3 +1,5 @@
+import type { Response } from 'express';
+
 import type { OrderDto } from '../checkout/checkout.schemas.js';
 import { LOGO_DATA_URI } from './invoice-logo.js';
 
@@ -59,6 +61,7 @@ const STYLE = `
 * { box-sizing: border-box; }
 body { margin: 0; color: #1c2b1f; background: #fff; font: 13px/1.5 Poppins, "Hind Siliguri", "Noto Sans Bengali", "Segoe UI", system-ui, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 main { max-width: 182mm; margin: 0 auto; }
+main + main { break-before: page; }
 @media screen { main { padding: 24px 16px; } }
 header, .info { display: flex; justify-content: space-between; gap: 24px; }
 header { align-items: center; padding-bottom: 14px; border-bottom: 2px solid #437a2c; }
@@ -89,7 +92,12 @@ footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #e5e1d8; tex
 @media screen and (max-width: 600px) { .info { flex-wrap: wrap; } .info > div { flex: 1 1 40%; } .totals { width: 100%; } }
 `;
 
-export function renderInvoice(o: OrderDto, receivedAt: string, shop: InvoiceShop): string {
+export interface InvoiceOrder {
+  order: OrderDto;
+  receivedAt: string;
+}
+
+function invoiceBody({ order: o, receivedAt }: InvoiceOrder, shop: InvoiceShop): string {
   const e = escapeHtml;
   const { address: a } = o;
   const place = [a.thana.nameEn, a.district.nameEn, a.division.nameEn]
@@ -117,17 +125,7 @@ export function renderInvoice(o: OrderDto, receivedAt: string, shop: InvoiceShop
     `<div${cls && ` class="${cls}"`}><span>${e(label)}</span><b>${value}</b></div>`;
   const [payLabel, payValue] = paymentLine(o);
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>Invoice ${e(o.orderNo)} - AR Mart</title>
-<style>${STYLE}</style>
-</head>
-<body>
-<main>
+  return `<main>
 <header>
 <div class="brand"><img src="${LOGO_DATA_URI}" alt=""><div><strong>AR <span>MART</span></strong><small>ONLINE SHOP</small></div></div>
 <div><h1>Invoice</h1><p>#${e(o.orderNo)}</p><p>${DATE.format(new Date(receivedAt))}</p></div>
@@ -152,8 +150,40 @@ ${total('Total', money(o.total), 'sum')}
 ${total(payLabel, payValue, 'pay')}
 </section>
 <footer>Thank you for shopping with AR Mart.</footer>
-</main>
+</main>`;
+}
+
+/** One page with every invoice, each starting on a new sheet of paper. */
+export function renderInvoices(orders: readonly InvoiceOrder[], shop: InvoiceShop): string {
+  const [first] = orders;
+  const title =
+    orders.length === 1 && first
+      ? `Invoice ${first.order.orderNo}`
+      : `${String(orders.length)} invoices`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${escapeHtml(title)} - AR Mart</title>
+<style>${STYLE}</style>
+</head>
+<body>
+${orders.map((o) => invoiceBody(o, shop)).join('\n')}
 </body>
 </html>
 `;
+}
+
+export const renderInvoice = (order: OrderDto, receivedAt: string, shop: InvoiceShop): string =>
+  renderInvoices([{ order, receivedAt }], shop);
+
+export function sendInvoiceHtml(res: Response, html: string): void {
+  // Only its own styles and the logo inside it; nothing in the page can run or load.
+  res.set(
+    'Content-Security-Policy',
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+  );
+  res.type('html').send(html);
 }

@@ -24,6 +24,9 @@ import '../modules/admin/admin.docs.js';
 import '../modules/catalog/admin-categories.docs.js';
 import '../modules/catalog/admin-products.docs.js';
 import '../modules/catalog/admin-products-csv.docs.js';
+import '../modules/orders/admin-orders.docs.js';
+import '../modules/orders/consignments.docs.js';
+import '../modules/orders/manual-orders.docs.js';
 
 const DESCRIPTION = `REST API for the AR Mart storefront and admin panel.
 

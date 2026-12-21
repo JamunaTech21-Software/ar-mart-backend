@@ -21,9 +21,14 @@ export interface CardEvent {
   id: string;
   type: string;
   /** What it means for us; null = an event we don't use. */
-  kind: 'succeeded' | 'failed' | 'canceled' | null;
+  kind: 'succeeded' | 'failed' | 'canceled' | 'refund_failed' | null;
+  /** For refund_failed only the refund is known, not the intent itself. */
   intent: CardIntent | null;
+  refund: { id: string; intentId: string } | null;
 }
+
+/** The gateway answered, but said no (e.g. not enough balance). Nothing was refunded. */
+export class RefundRefused extends Error {}
 
 export interface CardGateway {
   readonly publishableKey: string;
@@ -32,6 +37,11 @@ export interface CardGateway {
   get(intentId: string): Promise<CardIntent>;
   /** Cancels it if possible and returns how it really ended (it may have been paid just before). */
   cancel(intentId: string): Promise<CardIntent>;
+  /**
+   * Gives the whole payment back. Asking again is safe: the gateway never refunds more than was
+   * paid, and a payment that is already refunded (here or in its dashboard) counts as done (null).
+   */
+  refund(intentId: string): Promise<string | null>;
   /** Checks the signature of a webhook call; throws if it is not really from the gateway. */
   readEvent(rawBody: Buffer, signature: string): CardEvent;
 }
@@ -40,6 +50,7 @@ const KINDS: Record<string, CardEvent['kind']> = {
   'payment_intent.succeeded': 'succeeded',
   'payment_intent.payment_failed': 'failed',
   'payment_intent.canceled': 'canceled',
+  'refund.failed': 'refund_failed',
 };
 
 const CLOSED: Record<string, CardIntent['status']> = {
@@ -93,15 +104,34 @@ export function createStripeGateway(keys: {
         return toIntent(await stripe.paymentIntents.retrieve(intentId));
       }
     },
+    async refund(intentId) {
+      // No idempotency key of our own: Stripe would repeat a refusal (e.g. no balance) for a day.
+      try {
+        const refund = await stripe.refunds.create({
+          payment_intent: intentId,
+          reason: 'requested_by_customer',
+        });
+        if (refund.status === 'failed' || refund.status === 'canceled') {
+          throw new RefundRefused(refund.failure_reason ?? 'the refund failed');
+        }
+        return refund.id;
+      } catch (e) {
+        if (!(e instanceof Stripe.errors.StripeInvalidRequestError)) throw e;
+        if (e.code === 'charge_already_refunded') return null;
+        throw new RefundRefused(e.message);
+      }
+    },
     readEvent(rawBody, signature) {
       const event = stripe.webhooks.constructEvent(rawBody, signature, keys.webhookSecret);
       const kind = KINDS[event.type] ?? null;
-      return {
-        id: event.id,
-        type: event.type,
-        kind,
-        intent: kind ? toIntent(event.data.object as Stripe.PaymentIntent) : null,
-      };
+      const base = { id: event.id, type: event.type, kind };
+      if (kind === 'refund_failed') {
+        const { id, payment_intent: pi } = event.data.object as Stripe.Refund;
+        const intentId = typeof pi === 'string' ? pi : pi?.id;
+        return { ...base, intent: null, refund: intentId === undefined ? null : { id, intentId } };
+      }
+      const intent = kind ? toIntent(event.data.object as Stripe.PaymentIntent) : null;
+      return { ...base, intent, refund: null };
     },
   };
 }

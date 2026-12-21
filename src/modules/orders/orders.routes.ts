@@ -15,6 +15,7 @@ import {
   normalizeOrderNo,
   TrackOrderBody,
 } from './orders.schemas.js';
+import { sendInvoiceHtml } from './invoice.js';
 import {
   changeOrderStatus,
   myOrders,
@@ -43,12 +44,7 @@ ordersRouter.get('/orders/:orderNo/invoice', optionalCustomer, async (req, res) 
   const { params } = parseRequest(req, { params: OrderNoParams });
   const who = { token: req.get('x-order-token'), customerId: req.customerId };
   const html = await orderInvoice(prisma, params.orderNo, who);
-  // Only its own styles and the logo inside it; nothing in the page can run or load.
-  res.set(
-    'Content-Security-Policy',
-    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
-  );
-  res.type('html').send(html);
+  sendInvoiceHtml(res, html);
 });
 
 /**

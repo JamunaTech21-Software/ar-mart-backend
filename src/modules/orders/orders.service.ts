@@ -169,27 +169,63 @@ export async function reorder(
   };
 }
 
-/** Moves an order to its next status (the test tool now, the admin in Phase 7). */
-export async function changeOrderStatus(db: Db, orderNo: string, input: ChangeStatusInput) {
-  const row = await checkoutRepository.findByOrderNo(db, orderNo);
-  if (!row) throw noOrder();
-  if (!canMove(row.status, input.status)) {
-    throw conflict(`An order that is ${row.status} cannot become ${input.status}`);
+export interface Move {
+  to: ChangeStatusInput['status'];
+  courierName?: string | null | undefined;
+  trackingCode?: string | null | undefined;
+  courierCode?: string | null;
+  /** Poisha. */
+  codAmount?: number | null;
+  /** The staff member who does it; null for the test tool. */
+  adminUserId: number | null;
+  /** Why (cancelled, returned): staff only. */
+  reason?: string | null | undefined;
+  /** RETURNED only: put the items back into stock. */
+  restock?: boolean;
+}
+type Movable = Pick<OrderRow, 'id' | 'orderNo' | 'status' | 'paymentMethod' | 'paymentStatus'>;
+
+/**
+ * The one way an order changes its status by hand: forward only, cancel before the courier has the
+ * parcel, return after that. Throws 409 if that is not possible or someone else was faster.
+ */
+export async function moveOrder(db: Db, row: Movable, move: Move): Promise<void> {
+  if (!canMove(row.status, move.to)) {
+    throw conflict(`An order that is ${row.status} cannot become ${move.to}`);
   }
-  const cashCollected = input.status === 'DELIVERED' && row.paymentMethod === 'COD';
+  const cashCollected = move.to === 'DELIVERED' && row.paymentMethod === 'COD';
   const moved = await repo.changeStatus(db, {
     orderId: row.id,
     from: row.status,
-    to: input.status,
+    to: move.to,
+    adminUserId: move.adminUserId,
+    reason: move.reason ?? null,
+    restock: move.restock ?? false,
     ...(cashCollected ? { paymentStatus: 'PAID' } : {}),
-    ...(input.status === 'SHIPPED'
-      ? { courierName: input.courierName ?? null, trackingCode: input.trackingCode ?? null }
+    ...(move.to === 'SHIPPED'
+      ? {
+          courierName: move.courierName ?? null,
+          trackingCode: move.trackingCode ?? null,
+          courierCode: move.courierCode ?? null,
+          codAmount: move.codAmount ?? null,
+        }
       : {}),
   });
   if (!moved) throw conflict('This order was changed a moment ago. Please try again');
-  logger.info({ orderNo, from: row.status, to: input.status }, 'Order status changed');
-  if (input.status === 'CANCELLED' && row.paymentStatus === 'PAID') {
+  const { orderNo } = row;
+  logger.info(
+    { orderNo, from: row.status, to: move.to, byStaffId: move.adminUserId },
+    'Order status changed',
+  );
+  if (move.to === 'CANCELLED' && row.paymentStatus === 'PAID') {
     logger.warn({ orderNo }, 'Cancelled order was already paid: refund it');
   }
+}
+
+/** The test tool: POST /dev/orders/:orderNo/status. */
+export async function changeOrderStatus(db: Db, orderNo: string, input: ChangeStatusInput) {
+  const row = await checkoutRepository.findByOrderNo(db, orderNo);
+  if (!row) throw noOrder();
+  await moveOrder(db, row, { ...input, to: input.status, adminUserId: null });
   return orderDetail(db, (await checkoutRepository.findByOrderNo(db, orderNo)) ?? row);
 }

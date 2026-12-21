@@ -142,7 +142,16 @@ export async function handleWebhook(
     logger.warn({ reason: (e as Error).message.split('\n')[0] }, 'Webhook refused');
     throw badRequest('Invalid signature');
   }
-  const { intent } = event;
+  const { intent, refund } = event;
+  if (refund) {
+    const orderNo = await repo.refundFailed(db, refund.intentId, {
+      id: event.id,
+      type: event.type,
+    });
+    if (orderNo !== null)
+      logger.error({ orderNo, ...refund }, 'Refund failed: the bank sent it back');
+    return;
+  }
   if (event.kind === null || intent?.checkoutId == null) return;
   const ref = { id: event.id, type: event.type };
   if (event.kind === 'succeeded') {

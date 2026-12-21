@@ -149,8 +149,7 @@ function buildLine(row: CartItemRow, quantity: number, issue: LineIssue | null):
   };
 }
 
-export interface ComputedCart {
-  cart: CartRef | null;
+export interface ComputedItems {
   lines: BuiltLine[];
   summary: PriceSummary;
   /** The applied coupon that still works, else null. */
@@ -160,29 +159,54 @@ export interface ComputedCart {
   blocked: boolean;
   dto: CartDto;
 }
+export interface ComputedCart extends ComputedItems {
+  cart: CartRef | null;
+}
+interface ComputeOptions {
+  zoneCharge?: number | null;
+  phone?: string | null;
+  now?: Date;
+}
 
 /**
- * The cart with current prices — the one calculation behind the cart, the checkout quote and the
- * order. Lines above what can be bought are lowered in the database (QUANTITY_REDUCED, once). An
- * applied coupon that no longer works (expired, used up, below its minimum, used by `phone`) is
- * taken off the cart and reported in `couponRemoved`.
+ * The cart with current prices. Lines above what can be bought are lowered in the database
+ * (QUANTITY_REDUCED, once). An applied coupon that no longer works (expired, used up, below its
+ * minimum, used by `phone`) is taken off the cart and reported in `couponRemoved`.
  */
 export async function computeCart(
   db: Db,
   cart: CartRef | null,
-  opts: { zoneCharge?: number | null; phone?: string | null; now?: Date } = {},
+  opts: ComputeOptions = {},
 ): Promise<ComputedCart> {
   const now = opts.now ?? new Date();
   const rows = cart ? await repo.items(db, cart.id, now) : [];
+  const coupon = cart?.couponId == null ? null : { id: cart.couponId };
+  const computed = await computeItems(db, rows, coupon, { ...opts, now });
+  for (const l of computed.lines) {
+    if (l.dto.issue === 'QUANTITY_REDUCED') await repo.setQuantity(db, l.row.id, l.quantity);
+  }
+  if (cart && computed.couponRemoved) await repo.setCoupon(db, cart.id, null);
+  return { cart, ...computed };
+}
+
+/**
+ * Items at today's prices — the one calculation behind the cart, the checkout quote, the order and
+ * the admin's manual order. Only reads.
+ */
+export async function computeItems(
+  db: Db,
+  rows: readonly CartItemRow[],
+  couponRef: { id: number } | { code: string } | null,
+  opts: ComputeOptions = {},
+): Promise<ComputedItems> {
+  const now = opts.now ?? new Date();
   const lines: BuiltLine[] = [];
   for (const row of rows) {
     const max = priceOf(row.variant).maxQuantity;
     if (!isShowable(row.variant)) lines.push(buildLine(row, row.quantity, 'UNAVAILABLE'));
     else if (max === 0) lines.push(buildLine(row, row.quantity, 'OUT_OF_STOCK'));
-    else if (row.quantity > max) {
-      await repo.setQuantity(db, row.id, max);
-      lines.push(buildLine(row, max, 'QUANTITY_REDUCED'));
-    } else lines.push(buildLine(row, row.quantity, null));
+    else if (row.quantity > max) lines.push(buildLine(row, max, 'QUANTITY_REDUCED'));
+    else lines.push(buildLine(row, row.quantity, null));
   }
   const settings = await repo.settings(db);
   const counted = lines.filter((l) => l.counts).map((l) => l.priceLine);
@@ -191,8 +215,8 @@ export async function computeCart(
   let coupon: CouponRow | null = null;
   let rule: CouponRule | null = null;
   let couponRemoved: ComputedCart['couponRemoved'] = null;
-  if (cart?.couponId != null) {
-    const found = await repo.coupon(db, { id: cart.couponId });
+  if (couponRef) {
+    const found = await repo.coupon(db, couponRef);
     let problem = found ? couponStatusProblem(found, now) : COUPON_NOT_VALID;
     if (found && !problem && opts.phone && (await repo.couponUsedBy(db, found.id, opts.phone))) {
       problem = COUPON_USED_BY_PHONE;
@@ -203,7 +227,6 @@ export async function computeCart(
         priceCart({ lines: counted, settings, zoneCharge, coupon: rule }).coupon?.problem ?? null;
     }
     if (problem) {
-      await repo.setCoupon(db, cart.id, null);
       couponRemoved = { code: found?.code ?? '', reason: problem };
       rule = null;
     } else coupon = found;
@@ -247,7 +270,7 @@ export async function computeCart(
         : null,
     couponRemoved,
   };
-  return { cart, lines, summary: s, coupon, couponRemoved, blocked, dto };
+  return { lines, summary: s, coupon, couponRemoved, blocked, dto };
 }
 
 async function couponCategories(db: Db, c: CouponRow): Promise<Set<number>> {

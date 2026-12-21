@@ -825,6 +825,12 @@ model Order {
   /// Set when the parcel goes to the courier (PDF 07: "Delivery partner · CN-88213").
   courierName           String?              @db.VarChar(80)
   trackingCode          String?              @db.VarChar(60)
+  /// Key in couriers.ts; null = shipped without choosing a courier, or before Phase 7C.
+  courierCode           String?              @db.VarChar(20)
+  /// Poisha the courier collects at the door.
+  codAmount             Int?
+  /// When the shop received it (card orders: when paid). Null = a card order never paid: no real order.
+  receivedAt            DateTime?
   items                 OrderItem[]
   history               OrderStatusHistory[]
   payments              Payment[]
@@ -837,6 +843,9 @@ model Order {
   @@index([phone, createdAt])
   @@index([status, createdAt])
   @@index([paymentStatus, paymentDueAt])
+  @@index([receivedAt])
+  @@index([status, receivedAt])
+  @@unique([courierCode, trackingCode])
   @@map("orders")
 }
 
@@ -873,17 +882,45 @@ model OrderItem {
   @@map("order_items")
 }
 
+enum OrderLogKind {
+  /// A step of the timeline; the only kind customers see (without its note).
+  STATUS
+  NOTE
+  /// A phone confirmation attempt.
+  CALL
+  REFUND
+  /// The bank sent the refund back later.
+  REFUND_FAILED
+  /// The items of a returned order went back into stock.
+  RESTOCK
+  /// Courier, tracking code or COD amount corrected.
+  COURIER
+}
+
+enum CallResult {
+  NO_ANSWER
+  CALL_LATER
+  CONFIRMED
+}
+
 model OrderStatusHistory {
-  id         Int         @id @default(autoincrement())
-  orderId    Int
-  order      Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  status     OrderStatus
-  note       String?     @db.VarChar(500)
-  /// Internal notes are shown in the admin only (PDF 14), never to the customer.
-  isInternal Boolean     @default(false)
-  createdAt  DateTime    @default(now())
+  id          Int          @id @default(autoincrement())
+  orderId     Int
+  order       Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status      OrderStatus
+  kind        OrderLogKind @default(STATUS)
+  callResult  CallResult?
+  /// Staff only, also when isInternal is false (e.g. why an order was cancelled).
+  note        String?      @db.VarChar(500)
+  /// Internal entries are shown in the admin only (PDF 14); they are not a step of the timeline.
+  isInternal  Boolean      @default(false)
+  /// The staff member who did it; null = the customer or the system.
+  adminUserId Int?
+  adminUser   AdminUser?   @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now())
 
   @@index([orderId, createdAt])
+  @@index([status, createdAt])
   @@map("order_status_history")
 }
 
@@ -902,6 +939,8 @@ model Payment {
   status    PaymentStatus   @default(UNPAID)
   /// Poisha.
   amount    Int
+  /// The refund at the gateway, e.g. re_…
+  refundId  String?         @db.VarChar(255)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
 
@@ -948,6 +987,7 @@ model AdminUser {
   loginCodes        AdminLoginCode[]
   passwordTokens    AdminPasswordToken[]
   readNotifications AdminNotificationRead[]
+  orderChanges      OrderStatusHistory[]
 
   @@map("admin_users")
 }

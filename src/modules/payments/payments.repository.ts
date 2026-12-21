@@ -87,14 +87,19 @@ export const paymentsRepository = {
         }
         const paid = await tx.order.updateMany({
           where: { id: order.id, status: 'AWAITING_PAYMENT' },
-          data: { status: 'PENDING', paymentStatus: 'PAID', paymentDueAt: null },
+          data: {
+            status: 'PENDING',
+            paymentStatus: 'PAID',
+            paymentDueAt: null,
+            receivedAt: new Date(),
+          },
         });
         // Cancelled first, then paid after all: keep the money on record for a refund.
         const late =
           paid.count === 0
             ? await tx.order.updateMany({
                 where: { id: order.id, status: 'CANCELLED', paymentStatus: { not: 'PAID' } },
-                data: { paymentStatus: 'PAID' },
+                data: { paymentStatus: 'PAID', receivedAt: new Date() }, // now staff see it
               })
             : { count: 0 };
         if (paid.count === 0 && late.count === 0) return { result: 'ALREADY' };
@@ -117,6 +122,7 @@ export const paymentsRepository = {
                 status: 'CANCELLED',
                 note: 'Card payment arrived after the order was cancelled: refund it',
                 isInternal: true,
+                kind: 'NOTE',
               },
         });
         if (paid.count) await notifyNewOrder(tx, order.id);
@@ -124,6 +130,39 @@ export const paymentsRepository = {
       });
     } catch (e) {
       if (e instanceof DuplicateEvent) return { result: 'DUPLICATE' };
+      throw e;
+    }
+  },
+
+  /** The bank sent a refund back: the order is "paid" again, so staff can refund it another way. */
+  refundFailed: async (db: Db, intentId: string, event: EventRef): Promise<string | null> => {
+    const payment = await db.payment.findUnique({ where: { intentId }, select: { orderId: true } });
+    if (!payment) return null;
+    try {
+      return await db.$transaction(async (tx) => {
+        await once(tx, event);
+        const back = await tx.order.updateMany({
+          where: { id: payment.orderId, paymentStatus: 'REFUNDED' },
+          data: { paymentStatus: 'PAID' },
+        });
+        if (back.count === 0) return null;
+        await tx.payment.update({ where: { intentId }, data: { status: 'PAID', refundId: null } });
+        const order = await tx.order.findUniqueOrThrow({
+          where: { id: payment.orderId },
+          select: { orderNo: true, status: true },
+        });
+        await tx.orderStatusHistory.create({
+          data: {
+            orderId: payment.orderId,
+            status: order.status,
+            kind: 'REFUND_FAILED',
+            isInternal: true,
+          },
+        });
+        return order.orderNo;
+      });
+    } catch (e) {
+      if (e instanceof DuplicateEvent) return null;
       throw e;
     }
   },

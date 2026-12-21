@@ -136,6 +136,9 @@ export const cartRepository = {
   variant: (db: Db, variantId: number, now: Date): Promise<CartVariantRow | null> =>
     db.productVariant.findUnique({ where: { id: variantId }, select: variantSelect(now) }),
 
+  variants: (db: Db, ids: readonly number[], now: Date): Promise<CartVariantRow[]> =>
+    db.productVariant.findMany({ where: { id: { in: [...ids] } }, select: variantSelect(now) }),
+
   item: (
     db: Db,
     cartId: number,

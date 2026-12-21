@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { OrderDto } from '../checkout/checkout.schemas.js';
-import { escapeHtml, money, renderInvoice } from './invoice.js';
+import { escapeHtml, money, renderInvoice, renderInvoices } from './invoice.js';
 
 const place = (nameEn: string) => ({ id: 1, nameBn: '', nameEn });
 const order: OrderDto = {
@@ -115,5 +115,23 @@ describe('invoice', () => {
       '৳626.10',
       '৳1,234,567',
     ]);
+  });
+});
+
+describe('several invoices', () => {
+  it('are one page with each on its own sheet', () => {
+    const at = order.createdAt;
+    const html = renderInvoices(
+      [
+        { order, receivedAt: at },
+        { order: { ...order, orderNo: 'AR-10483' }, receivedAt: at },
+      ],
+      shop,
+    );
+    expect(html.match(/<main>/g)).toHaveLength(2);
+    expect(html.match(/<html/g)).toHaveLength(1);
+    expect(html).toContain('<title>2 invoices - AR Mart</title>');
+    expect(html).toContain('main + main { break-before: page; }');
+    expect(html.indexOf('#AR-10482')).toBeLessThan(html.indexOf('#AR-10483'));
   });
 });
