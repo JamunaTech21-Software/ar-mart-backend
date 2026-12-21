@@ -55,7 +55,7 @@ the announcement bar, home section content and 3 testimonials.
   schedule are moved relative to today on every run, so there is always a running sale.
 - A sample customer for the sign-in and account pages: **Rahima Akter**, phone `01712345678`, email `rahima@example.com`, password `armart-demo-123`.
 - Sample orders: track **#AR-10480** with phone `01812345678` (on its way); Rahima has AR-10482, AR-10351, AR-10210 and AR-10102. AR-10475 to AR-10482 are the rows of the admin's order list (PDF 13). The next order you place is AR-10483.
-- Two sample staff accounts for the admin panel: **owner@example.com** (owner) and **manager@example.com** (store manager), both with password `armart-demo-123`. The sign-in code is in the API log, like every SMS.
+- Two sample staff accounts for the admin panel: **owner@example.com** (owner) and **manager@example.com** (store manager), both with password `armart-demo-123`.
 - Sample data is **never loaded in production**, even if the seed is run there.
 
 ### Signing in during development
@@ -70,8 +70,9 @@ docker compose logs api | grep "mock email"   # the password reset link
 Login uses two HttpOnly cookies (`am_access`, 15 minutes; `am_refresh`, 30 days, sent only to `/api/v1/auth`).
 When a request returns **401**, call `POST /api/v1/auth/refresh` once and retry.
 
-The admin panel has its own login (`POST /api/v1/admin/auth/login`, then `/verify` with the SMS code) and its own cookies
+The admin panel has its own login with email and password (`POST /api/v1/admin/auth/login`) and its own cookies
 (`am_admin_access`, `am_admin_refresh`). After a **401** on an admin request, call `POST /api/v1/admin/auth/refresh` once and retry.
+With `ADMIN_SMS_CODE=true` staff also need a code by SMS (`/verify`); switch it on only with a real SMS provider.
 
 ### Everyday commands
 

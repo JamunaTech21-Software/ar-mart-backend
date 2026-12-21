@@ -8,7 +8,7 @@ import { verifyAgainstNothing, verifyPassword } from '../auth/password.service.j
 import { sendSms } from '../messaging/sms.service.js';
 import { isDisabledSample } from './sample-accounts.js';
 
-/** Step 2 of the admin sign-in (plan.md P5-BE-02, PDF 11). */
+/** The SMS code of the admin sign-in, used only with ADMIN_SMS_CODE=true (plan.md P5-BE-02, PDF 11). */
 export const LOGIN_CODE_RULES = {
   ttlMs: 5 * 60_000,
   resendAfterMs: 60_000,
@@ -74,7 +74,10 @@ async function sendCode(
   };
 }
 
-/** Step 1: email and password. Sends the code; nobody is signed in yet. */
+/**
+ * Email and password. Returns who may be signed in now; with ADMIN_SMS_CODE=true it sends the code
+ * instead and nobody is signed in yet.
+ */
 export async function startAdminLogin(
   db: Db,
   input: { email: string; password: string; remember: boolean },
@@ -89,7 +92,8 @@ export async function startAdminLogin(
     throw new AppError(401, ErrorCode.INVALID_CREDENTIALS, 'The email or password is not correct');
   }
   if (!admin.isActive) throw deactivated();
-  return sendCode(db, admin, randomUUID(), input.remember, now);
+  if (!config.adminSmsCode) return { admin, challenge: null };
+  return { admin, challenge: await sendCode(db, admin, randomUUID(), input.remember, now) };
 }
 
 const codesOf = (db: Db, challengeId: string) =>

@@ -12,6 +12,7 @@ import {
   AdminChangePasswordBody,
   AdminForgotPasswordBody,
   AdminLoginBody,
+  AdminLoginSchema,
   AdminMeSchema,
   AdminResendBody,
   AdminSetPasswordBody,
@@ -63,20 +64,23 @@ function route(
 route(
   'post',
   '/admin/auth/login',
-  'Admin sign-in, step 1: email and password',
-  'PDF 11. Sends a 6-digit code by SMS and returns a `challengeId` for step 2; nobody is signed in yet. Wrong email or ' +
+  'Admin sign-in: email and password',
+  'PDF 11. Signs in: sets the HttpOnly cookies `am_admin_access` (15-minute token) and `am_admin_refresh` (sent only to ' +
+    '/api/v1/admin/auth) and answers `{ signedIn: true, admin }`. With `remember` the login lasts 30 days, otherwise until ' +
+    'the browser closes (12 hours at most). If the server has `ADMIN_SMS_CODE=true`, it sends a 6-digit code by SMS instead ' +
+    'and answers `{ signedIn: false, challengeId, … }` for step 2; then nobody is signed in yet. Wrong email or ' +
     'password → 401 `INVALID_CREDENTIALS` (same message for both). Deactivated account → 403 `ACCOUNT_BLOCKED`. 10 failed ' +
     'tries per 15 minutes, or more than 10 codes an hour for one account → 429.',
   AdminLoginBody,
-  { status: 200, schema: AdminChallengeSchema, description: 'Code sent' },
+  { status: 200, schema: AdminLoginSchema, description: 'Signed in, or code sent' },
   [400, 401, 403, 429],
 );
 
 route(
   'post',
   '/admin/auth/verify',
-  'Admin sign-in, step 2: the SMS code',
-  'Signs in: sets the HttpOnly cookies `am_admin_access` (15-minute token) and `am_admin_refresh` (sent only to ' +
+  'Admin sign-in, step 2: the SMS code (only when it is on)',
+  'Needed only after `signedIn: false`. Signs in: sets the HttpOnly cookies `am_admin_access` (15-minute token) and `am_admin_refresh` (sent only to ' +
     '/api/v1/admin/auth). With `remember` the login lasts 30 days, otherwise until the browser closes (12 hours at most). ' +
     'Wrong code → 400 `OTP_INVALID` (`details.attemptsLeft`); expired, used or 5 wrong tries → 400 `OTP_EXPIRED`.',
   AdminVerifyBody,
@@ -87,7 +91,7 @@ route(
 route(
   'post',
   '/admin/auth/resend',
-  'Send a new sign-in code',
+  'Send a new sign-in code (only when it is on)',
   'Possible from `resendAt`; sooner → 429 with `details.retryAfterSeconds`. The earlier code stops working. The ' +
     '`challengeId` stays the same. 15 minutes after the password → 400 `OTP_EXPIRED`: go back to step 1.',
   AdminResendBody,
