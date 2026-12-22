@@ -245,6 +245,20 @@ export async function placeOrder(db: Db, req: Request, input: CheckoutInput): Pr
   const loc = await loadLocations(db);
   const existing = await repo.findByCheckoutId(db, input.checkoutId);
   if (existing) return repeat(db, loc, req, existing, input.checkoutId);
+  if (req.customerId !== undefined) {
+    // Blocked by staff (admin customer page): the 15-minute login token may still be valid.
+    const customer = await db.customer.findUnique({
+      where: { id: req.customerId },
+      select: { status: true },
+    });
+    if (customer?.status !== 'ACTIVE') {
+      throw new AppError(
+        403,
+        ErrorCode.ACCOUNT_BLOCKED,
+        'This account is blocked. Please contact us.',
+      );
+    }
+  }
 
   // Where to: a saved address (signed-in customers) or a new one.
   let place: { divisionId: number; districtId: number; thanaId: number; addressLine: string };

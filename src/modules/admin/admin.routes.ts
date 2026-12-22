@@ -10,6 +10,9 @@ import { adminProductsRouter } from '../catalog/admin-products.routes.js';
 import { adminCategoriesRouter } from '../catalog/admin-categories.routes.js';
 import { consignmentsRouter } from '../orders/consignments.routes.js';
 import { manualOrdersRouter } from '../orders/manual-orders.routes.js';
+import { customersRouter } from '../customers/customers.routes.js';
+import { offersRouter } from '../offers/offers.routes.js';
+import { adminContentRouter } from '../content/admin-content.routes.js';
 import { adminOrdersRouter } from '../orders/admin-orders.routes.js';
 import {
   AdminChangePasswordBody,
@@ -136,4 +139,7 @@ adminRouter.use('/admin', adminProductsCsvRouter); // before /products/:id
 adminRouter.use('/admin', adminProductsRouter);
 adminRouter.use('/admin', adminOrdersRouter);
 adminRouter.use('/admin', consignmentsRouter);
-adminRouter.use('/admin', manualOrdersRouter);
+adminRouter.use('/admin', manualOrdersRouter); // before customersRouter: /customers/lookup
+adminRouter.use('/admin', customersRouter);
+adminRouter.use('/admin', offersRouter);
+adminRouter.use('/admin', adminContentRouter);

@@ -409,6 +409,10 @@ model Customer {
   passwordHash        String?              @db.VarChar(255)
   status              CustomerStatus       @default(ACTIVE)
   lastLoginAt         DateTime?
+  /// Who blocked or unblocked the account last, and when (admin customer page, 8A).
+  statusChangedAt     DateTime?
+  statusChangedById   Int?
+  statusChangedBy     AdminUser?           @relation("CustomerStatusChangedBy", fields: [statusChangedById], references: [id], onDelete: SetNull)
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
   addresses           Address[]
@@ -839,13 +843,13 @@ model Order {
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
+  @@unique([courierCode, trackingCode])
   @@index([customerId, createdAt])
   @@index([phone, createdAt])
   @@index([status, createdAt])
   @@index([paymentStatus, paymentDueAt])
   @@index([receivedAt])
   @@index([status, receivedAt])
-  @@unique([courierCode, trackingCode])
   @@map("orders")
 }
 
@@ -988,8 +992,25 @@ model AdminUser {
   passwordTokens    AdminPasswordToken[]
   readNotifications AdminNotificationRead[]
   orderChanges      OrderStatusHistory[]
+  customerChanges   Customer[]              @relation("CustomerStatusChangedBy")
+  customerSms       CustomerSmsSend[]
 
   @@map("admin_users")
+}
+
+/// One "Send SMS" from the customer list (PDF 18): who, when, the text and how many got it.
+model CustomerSmsSend {
+  id          Int        @id @default(autoincrement())
+  adminUserId Int?
+  adminUser   AdminUser? @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+  text        String     @db.VarChar(480)
+  recipients  Int
+  sent        Int
+  failed      Int
+  createdAt   DateTime   @default(now())
+
+  @@index([createdAt])
+  @@map("customer_sms_sends")
 }
 
 /// One sign-in on one device. Read on every admin request, so ending it works at once.

@@ -7,8 +7,8 @@ import { SAMPLE_CUSTOMER } from './customers.js';
 import { tk } from './util.js';
 
 /**
- * Sample orders from the track order page (PDF 07: #AR-10480), Rahima's order history (PDF 09) and
- * the admin's order list (PDF 13).
+ * Sample orders from the track order page (PDF 07: #AR-10480), Rahima's order history (PDF 09), the
+ * admin's order list (PDF 13) and the customer list (PDF 18).
  * Development only. They took no stock and used no coupon, so shop numbers stay as they are.
  * Because the ids are set by hand, the next order placed on the site is AR-10483.
  */
@@ -253,6 +253,59 @@ const SAMPLE_ORDERS: SampleOrder[] = [
     history: [['PENDING', '12-10T15:12']],
   },
 ];
+
+/**
+ * Earlier orders of the PDF 18 customers, so the customer list shows every segment: Nusrat VIP
+ * (9 orders), Farzana Repeat (6), Sabbir "Returned twice" (3), Tanvir New (2, both in December).
+ */
+function earlier(
+  sameAs: number,
+  orders: [id: number, day: string, end: 'DELIVERED' | 'RETURNED', sku: string, taka: number][],
+): SampleOrder[] {
+  const found = SAMPLE_ORDERS.find((o) => o.id === sameAs);
+  if (!found) throw new Error(`No sample order ${String(sameAs)}`);
+  // No coupon: these orders used none.
+  const base: SampleOrder = { ...found };
+  delete base.coupon;
+  return orders.map(([id, day, end, sku, taka]) => ({
+    ...base,
+    id,
+    paymentMethod: 'COD',
+    paymentStatus: end === 'DELIVERED' ? 'PAID' : 'UNPAID',
+    lines: [[sku, taka, 1]],
+    history: [
+      ['PENDING', `${day}T10:00`],
+      ['CONFIRMED', `${day}T11:00`],
+      ['SHIPPED', `${day}T16:00`],
+      [end, `${day}T20:00`],
+    ],
+    courier: { name: 'Delivery partner', trackingCode: `CN-7${String(id)}` },
+  }));
+}
+SAMPLE_ORDERS.push(
+  ...earlier(480, [
+    [301, '08-02', 'DELIVERED', 'AM-SP-004', 320],
+    [302, '08-20', 'DELIVERED', 'AM-SP-003', 260],
+    [303, '09-05', 'DELIVERED', 'AM-SP-004', 320],
+    [304, '09-24', 'DELIVERED', 'AM-SP-001', 180],
+    [305, '10-08', 'DELIVERED', 'AM-SP-004', 320],
+    [306, '10-27', 'DELIVERED', 'AM-SP-003', 260],
+    [307, '11-10', 'DELIVERED', 'AM-SP-004', 320],
+    [308, '11-28', 'DELIVERED', 'AM-SP-001', 180],
+  ]),
+  ...earlier(478, [
+    [311, '09-14', 'DELIVERED', 'AM-SP-003', 260],
+    [312, '10-03', 'DELIVERED', 'AM-SP-001', 180],
+    [313, '10-22', 'DELIVERED', 'AM-SP-004', 320],
+    [314, '11-09', 'DELIVERED', 'AM-SP-003', 260],
+    [315, '11-26', 'DELIVERED', 'AM-SP-001', 180],
+  ]),
+  ...earlier(477, [
+    [321, '10-12', 'RETURNED', 'AM-SP-004', 320],
+    [322, '11-15', 'RETURNED', 'AM-SP-003', 260],
+  ]),
+  ...earlier(481, [[325, '12-02', 'DELIVERED', 'AM-SP-003', 260]]),
+);
 
 export async function seedSampleOrders(prisma: PrismaClient): Promise<void> {
   const customer = await prisma.customer.findFirst({
