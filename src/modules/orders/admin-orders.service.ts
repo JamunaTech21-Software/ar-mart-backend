@@ -25,7 +25,7 @@ import { moveOrder } from './orders.service.js';
 /** Order list of the admin panel (PDF 13, plan.md P7-BE-01 and 02). */
 type Db = PrismaClient;
 
-const ROW = {
+export const ROW = {
   id: true,
   orderNo: true,
   createdAt: true,

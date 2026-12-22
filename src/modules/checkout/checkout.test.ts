@@ -425,6 +425,20 @@ describe('place an order (COD)', () => {
     expect((await call(a, 'get', '/cart')).body.data.coupon).toBeNull();
   });
 
+  it('a blocked account cannot order, although its login token is still valid', async () => {
+    const a = await cartWith([[1, 2]]);
+    await call(a, 'post', '/auth/register', {
+      name: 'Rahima Akter',
+      email: 'blocked@example.com',
+      password: 'armart-demo-123',
+    });
+    const id = fakeDb.customer.rows()[0]?.id;
+    await fakeDb.customer.update({ where: { id }, data: { status: 'BLOCKED' } });
+    const res = await checkout(a, { expectedTotal: 380 });
+    expect([res.status, res.body.error.code]).toEqual([403, 'ACCOUNT_BLOCKED']);
+    expect(checkoutState.orders).toHaveLength(0);
+  });
+
   it('customers: a saved address (only their own), or a new one saved to the book', async () => {
     const a = await cartWith([
       [1, 2],
