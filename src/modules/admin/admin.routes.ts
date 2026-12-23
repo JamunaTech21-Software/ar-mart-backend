@@ -13,6 +13,8 @@ import { manualOrdersRouter } from '../orders/manual-orders.routes.js';
 import { customersRouter } from '../customers/customers.routes.js';
 import { offersRouter } from '../offers/offers.routes.js';
 import { adminContentRouter } from '../content/admin-content.routes.js';
+import { dashboardRouter } from '../dashboard/dashboard.routes.js';
+import { settingsRouter } from '../settings/settings.routes.js';
 import { adminOrdersRouter } from '../orders/admin-orders.routes.js';
 import {
   AdminChangePasswordBody,
@@ -143,3 +145,5 @@ adminRouter.use('/admin', manualOrdersRouter); // before customersRouter: /custo
 adminRouter.use('/admin', customersRouter);
 adminRouter.use('/admin', offersRouter);
 adminRouter.use('/admin', adminContentRouter);
+adminRouter.use('/admin', dashboardRouter);
+adminRouter.use('/admin', settingsRouter);
