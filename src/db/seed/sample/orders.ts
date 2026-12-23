@@ -3,6 +3,7 @@ import type {
   PaymentStatus,
   PrismaClient,
 } from '../../../generated/prisma/client.js';
+import { DAY_MS, dhakaDate, dhakaDateTime } from '../../../lib/dhaka-time.js';
 import { SAMPLE_CUSTOMER } from './customers.js';
 import { tk } from './util.js';
 
@@ -12,7 +13,8 @@ import { tk } from './util.js';
  * Development only. They took no stock and used no coupon, so shop numbers stay as they are.
  * Because the ids are set by hand, the next order placed on the site is AR-10483.
  */
-const at = (time: string) => new Date(`2026-${time}:00+06:00`);
+/** "12-10T14:40" is in 2026; "2027-01-05T09:00" is used as it is. Bangladesh time. */
+const at = (time: string) => new Date(`${/^\d{4}-/.test(time) ? '' : '2026-'}${time}:00+06:00`);
 
 interface SampleOrder {
   id: number;
@@ -307,13 +309,100 @@ SAMPLE_ORDERS.push(
   ...earlier(481, [[325, '12-02', 'DELIVERED', 'AM-SP-003', 260]]),
 );
 
+/**
+ * Orders of the last 30 days, dated from the day the seed runs, so the dashboard (PDF 12) has
+ * today's numbers and a full chart. Ten other customers with a few orders each, so the PDF 18
+ * customers keep their segments. Ids 400–474 keep the next site order at AR-10483.
+ */
+function recentOrders(now: Date): SampleOrder[] {
+  const people = [
+    ['Shirin Akter', '01711000501', 'Dhanmondi'],
+    ['Rakib Hossain', '01811000502', 'Mirpur'],
+    ['Jannat Ara', '01911000503', 'Uttara'],
+    ['Imran Kabir', '01611000504', 'Gulshan'],
+    ['Mitu Rahman', '01511000505', 'Dhanmondi'],
+    ['Arif Chowdhury', '01711000506', 'Mirpur'],
+    ['Sumaiya Khan', '01811000507', 'Uttara'],
+    ['Habib Ullah', '01911000508', 'Gulshan'],
+    ['Nasrin Sultana', '01611000509', 'Dhanmondi'],
+    ['Rasel Mia', '01511000510', 'Mirpur'],
+  ] as const;
+  const lines: [string, number, number][][] = [
+    [['AM-SP-001', 180, 2]],
+    [['AM-SP-004', 320, 1]],
+    [
+      ['AM-SP-003', 260, 1],
+      ['AM-SP-001-100', 80, 2],
+    ],
+    [['AM-SP-001', 180, 1]],
+    [
+      ['AM-SP-004', 320, 2],
+      ['AM-SP-003', 260, 1],
+    ],
+  ];
+  const orders: SampleOrder[] = [];
+  let id = 400;
+  for (let back = 29; back >= 0 && id <= 474; back--) {
+    const day = dhakaDate(new Date(now.getTime() - back * DAY_MS));
+    const count = back === 0 ? 3 : 1 + ((back * 7) % 3);
+    for (let k = 0; k < count && id <= 474; k++, id++) {
+      const [name, phone, thana] = people[id % people.length] ?? people[0];
+      const hour = 9 + k * 3;
+      const t = (h: number) =>
+        `${day}T${String(h).padStart(2, '0')}:${String((id * 7) % 60).padStart(2, '0')}`;
+      // Today's orders were placed in the last two hours, still waiting.
+      const placed =
+        back === 0
+          ? dhakaDateTime(new Date(now.getTime() - (20 + k * 40) * 60_000)).replace(' ', 'T')
+          : t(hour);
+      const end =
+        back === 0
+          ? 'PENDING'
+          : back === 1
+            ? k === 0
+              ? 'CONFIRMED'
+              : 'PENDING'
+            : back === 2
+              ? 'SHIPPED'
+              : id % 11 === 0
+                ? 'RETURNED'
+                : id % 7 === 0
+                  ? 'CANCELLED'
+                  : 'DELIVERED';
+      const steps: SampleOrder['history'] = [['PENDING', placed]];
+      if (end === 'CANCELLED') steps.push(['CANCELLED', t(hour + 1)]);
+      else if (end !== 'PENDING') {
+        steps.push(['CONFIRMED', t(hour + 1)]);
+        if (end !== 'CONFIRMED') steps.push(['SHIPPED', t(hour + 2)]);
+        if (end === 'DELIVERED' || end === 'RETURNED') steps.push([end, t(hour + 4)]);
+      }
+      orders.push({
+        id,
+        name,
+        phone,
+        thana,
+        addressLine: `House ${String(id % 40)}, Road ${String(id % 12)}`,
+        paymentMethod: 'COD',
+        paymentStatus: end === 'DELIVERED' ? 'PAID' : 'UNPAID',
+        lines: lines[id % lines.length] ?? [],
+        delivery: 60,
+        history: steps,
+        ...(end === 'SHIPPED' || end === 'DELIVERED' || end === 'RETURNED'
+          ? { courier: { name: 'Delivery partner', trackingCode: `CN-8${String(id)}` } }
+          : {}),
+      });
+    }
+  }
+  return orders;
+}
+
 export async function seedSampleOrders(prisma: PrismaClient): Promise<void> {
   const customer = await prisma.customer.findFirst({
     where: { phone: SAMPLE_CUSTOMER.phone },
     select: { id: true },
   });
   let added = 0;
-  for (const o of SAMPLE_ORDERS) {
+  for (const o of [...SAMPLE_ORDERS, ...recentOrders(new Date())]) {
     // Already there, or a real order on this machine has the number.
     if (await prisma.order.findUnique({ where: { id: o.id }, select: { id: true } })) continue;
     const nameEn = o.district ?? 'Dhaka';

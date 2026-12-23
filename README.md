@@ -54,7 +54,7 @@ the announcement bar, home section content and 3 testimonials.
 - Loading is safe to repeat: missing rows are added, existing ones (and your edits) are kept. The flash sale and hero
   schedule are moved relative to today on every run, so there is always a running sale.
 - A sample customer for the sign-in and account pages: **Rahima Akter**, phone `01712345678`, email `rahima@example.com`, password `armart-demo-123`.
-- Sample orders: track **#AR-10480** with phone `01812345678` (on its way); Rahima has AR-10482, AR-10351, AR-10210 and AR-10102. AR-10475 to AR-10482 are the rows of the admin's order list (PDF 13). Older orders (AR-10301 to AR-10325) give the customer list (PDF 18) every segment: Nusrat VIP, Farzana Repeat, Tanvir New, Sabbir "Returned twice". The next order you place is AR-10483.
+- Sample orders: track **#AR-10480** with phone `01812345678` (on its way); Rahima has AR-10482, AR-10351, AR-10210 and AR-10102. AR-10475 to AR-10482 are the rows of the admin's order list (PDF 13). Older orders (AR-10301 to AR-10325) give the customer list (PDF 18) every segment: Nusrat VIP, Farzana Repeat, Tanvir New, Sabbir "Returned twice". AR-10400 to AR-10474 are spread over the last 30 days before the seed ran, a few a day and three today, so the dashboard (PDF 12) has numbers. The next order you place is AR-10483.
 - Two sample staff accounts for the admin panel: **owner@example.com** (owner) and **manager@example.com** (store manager), both with password `armart-demo-123`.
 - Sample data is **never loaded in production**, even if the seed is run there.
 

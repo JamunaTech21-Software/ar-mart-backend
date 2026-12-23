@@ -345,7 +345,7 @@ describe('roles', () => {
     for (const [method, path] of routes) {
       const as = async (c: string) =>
         (await request(app)[method as 'get' | 'post'](path).set('Cookie', c)).status;
-      const ownerOnly = /^\/api\/v1\/admin\/(staff|settings)/.test(path);
+      const ownerOnly = /^\/api\/v1\/admin\/(staff|settings|delivery-zones)/.test(path);
       expect([method, path, await as(manager)].includes(403)).toBe(ownerOnly);
       expect([401, 403]).not.toContain(await as(owner));
     }
